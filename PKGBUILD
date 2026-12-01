@@ -3,7 +3,7 @@
 
 pkgname="osslsigncode"
 pkgver="2.14"
-pkgrel=2.1
+pkgrel=2.2
 pkgdesc="OpenSSL based Authenticode signing for PE/MSI/Java CAB files"
 arch=('i686' 'x86_64')
 url="https://github.com/mtrojnar/osslsigncode"
