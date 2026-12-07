@@ -199,7 +199,8 @@ class PendingImports(unittest.TestCase):
         self.assertFalse((self.root/'EXECUTED').exists())
 
     def test_wrong_public_origin_and_duplicate_active_identity_are_rejected(self):
-        for url in ['https://git.n3t.work/other/arch-pkg-example.git', 'https://git.n3t.work/vith/arch-pkg-example.git?x=1', 'https://git.n3t.work/vith/arch-pkg-other.git']:
+        for url in ['https://git.n3t.work/other/arch-pkg-example.git', 'https://git.n3t.work/vith/arch-pkg-example.git?x=1', 'https://git.n3t.work/vith/arch-pkg-other.git',
+                    'https://github.com/other/repo.git', 'https://github.com/owner/repo', 'https://github.com/owner/repo.git?x=1']:
             item = copy.deepcopy(self.item); item['origin']['url'] = url
             update.dump(self.new/'packages.json', {'schema': 1, 'packages': [], 'imports': [item]})
             with self.assertRaises(ValueError):
@@ -263,6 +264,32 @@ class PendingImports(unittest.TestCase):
             'commit-tree', self.item['origin']['tree'], '-m', 'independent package history',
             cwd=self.origin)
         sources.git('update-ref', self.aur_ref, unrelated, cwd=self.origin)
+        with self.assertRaises(ValueError):
+            imports.authenticate(self.item, self.root/'wrong-branch')
+        self.assertFalse((self.root/'EXECUTED').exists())
+
+    def stage_repository_recipe(self):
+        url = 'https://github.com/owner/repo.git'
+        self.item['origin']['url'] = url
+        self.provenance['watchers'][0]['url'] = url
+        sources.git('update-ref', 'refs/heads/pkg/example', self.commit, cwd=self.origin)
+        update.dump(self.new/'packages.json', {'schema': 1, 'packages': [], 'imports': [self.item]})
+        update.dump(self.new/'upstream'/'example.json', self.provenance)
+
+    def test_repository_recipe_admission_is_maintained_pending_and_nonexecutable(self):
+        self.stage_repository_recipe()
+        self.assertEqual(self.admit(), ['example'])
+        self.assertEqual(update.policy_at(self.new), {})
+        self.assertFalse((self.root/'EXECUTED').exists())
+
+    def test_repository_recipe_origin_must_belong_to_its_recipe_branch(self):
+        self.stage_repository_recipe()
+        unrelated = sources.git(
+            '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+            'commit-tree', self.item['origin']['tree'], '-m', 'independent recipe history',
+            cwd=self.origin)
+        sources.git('update-ref', 'refs/heads/pkg/example', unrelated, cwd=self.origin)
+        sources.git('update-ref', 'refs/heads/pkg/other', self.commit, cwd=self.origin)
         with self.assertRaises(ValueError):
             imports.authenticate(self.item, self.root/'wrong-branch')
         self.assertFalse((self.root/'EXECUTED').exists())

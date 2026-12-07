@@ -19,6 +19,16 @@ def _aur_reference(package, url):
     return None
 
 
+def _repository_reference(package, url):
+    """This repository's own recipe branch for a recipe authored here."""
+    if not url.startswith('https://github.com/'):
+        return None
+    from tools import update as u
+    if url == 'https://github.com/'+u.repository()+'.git':
+        return 'refs/heads/pkg/'+package
+    return None
+
+
 def _origin(item):
     name, origin = item['pkgbase'], item['origin']
     if not isinstance(name, str) or not NAME.fullmatch(name):
@@ -28,9 +38,9 @@ def _origin(item):
             or origin['pkgbase'] != name or not isinstance(origin['url'], str)):
         raise ValueError('invalid import origin fields')
     sources.public_url(origin['url'])
-    reference = _aur_reference(name, origin['url'])
+    reference = _aur_reference(name, origin['url']) or _repository_reference(name, origin['url'])
     if reference is None and origin['url'] != 'https://git.n3t.work/vith/arch-pkg-'+name+'.git':
-        raise ValueError('import origin is not canonical AUR or the trusted per-package repository')
+        raise ValueError('import origin is not canonical AUR, this repository, or the trusted per-package repository')
     if (any(not isinstance(origin[k], str) or not SHA.fullmatch(origin[k]) for k in ('commit', 'tree'))
             or not isinstance(origin['manifest'], list) or not origin['manifest']):
         raise ValueError('incomplete immutable import origin')
@@ -52,7 +62,7 @@ def _fetch_commit(repository, url, commit, reference=None):
     if reference is not None and sources.git(
             'merge-base', '--is-ancestor', commit, reference,
             cwd=repository, check=False).returncode != 0:
-        raise ValueError('import commit is not in its canonical AUR branch history')
+        raise ValueError('import commit is not in its canonical branch history')
     return repository
 
 
@@ -83,7 +93,7 @@ def policies(root):
 
 
 def authenticate(item, destination):
-    """Authenticate exact origin bytes and canonical AUR membership, never execute them."""
+    """Authenticate exact origin bytes and canonical branch membership, never execute them."""
     from tools import update as u
     origin, reference = _origin(item)
     destination = Path(destination)
@@ -180,7 +190,8 @@ def validate_admission(old, new, oldpins, newpins, work):
         item = verify_predecessor(new, name, newpins, Path(work)/name)
         lock = u.load(Path(new)/'inputs'/f'{name}.json')
         provenance = u.load(Path(new)/'upstream'/f'{name}.json')
-        origin, reference = _origin(item)
+        origin, _ = _origin(item)
+        reference = _aur_reference(name, origin['url'])
         canonical_aur = reference is not None
         if canonical_aur:
             aur = provenance.get('aur')
