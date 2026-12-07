@@ -136,7 +136,7 @@ PYTHONPATH=/ python -m tools.pacman_download /evidence/pacman-download -- \
 pacman --config /fresh/pacman.conf -S --noconfirm -- "${install_targets[@]}"
 package_files() {
   # Keep the explicit setup database, but report paths as seen inside the chroot.
-  pacman --config /fresh/pacman.conf --root / -Ql "$1"
+  pacman --config /fresh/pacman.conf --root / -Ql "$@"
 }
 # Resolver configuration is the only host configuration copied into the disposable root.
 mkdir -p /fresh/root/etc /fresh/root/fresh/home /fresh/root/fresh/config /fresh/root/fresh/data /fresh/root/fresh/runtime
@@ -484,6 +484,8 @@ groups={
     'regclient-regbot': {'regclient-regbot'},
     'looking-glass': {'looking-glass','looking-glass-module-dkms','obs-plugin-looking-glass'},
     'sentencepiece': {'sentencepiece','python-sentencepiece'}, 'surge-cli': {'surge'},
+    'bcompare': {'bcompare','bcompare-cinnamon','bcompare-kde4','bcompare-kde5','bcompare-mate',
+                 'bcompare-nautilus','bcompare-thunar'},
 }
 single=('pi','podcheck','spotify-adblock','spotify-remove-ad-banner','ttf-ioskeley-mono',
         'ttf-ioskeley-mono-unhinted','vet','airgorah','asleap',
@@ -507,14 +509,23 @@ python /consumer_fixtures.py /expected.json /consumer-fixtures.json \
   /evidence/microsandbox-prerequisite.json
 chown -R 1000:1000 /fresh/root/fresh/data
 mapfile -t public_targets < /evidence/public-targets.txt
+# Some public proofs read the exact installed file lists of their outputs.
+public_proof_files() {
+  local -a outputs
+  case "$1" in
+    terminus-font-ttf) outputs=(terminus-font-ttf) ;;
+    bcompare) outputs=(bcompare bcompare-cinnamon bcompare-kde4 bcompare-kde5 bcompare-mate bcompare-nautilus bcompare-thunar) ;;
+    *) return 0 ;;
+  esac
+  package_files "${outputs[@]}" > "/fresh/root/$1-files.txt" 2> "/evidence/$1-consumer.txt"
+}
 failed_targets=()
 for name in "${public_targets[@]}"; do
   runner=offline_consumer
   case "$name" in
     blazetest-rs|gau|caffeinate|lcdtest|screentest-git) runner=loopback_consumer ;;
   esac
-  if { [[ $name != terminus-font-ttf ]] ||
-       package_files "$name" > "/fresh/root/$name-files.txt" 2> "/evidence/$name-consumer.txt"; } &&
+  if public_proof_files "$name" &&
      "$runner" bash /public-smoke.sh "$name" > "/evidence/$name-consumer.txt" 2>&1; then
     continue
   else

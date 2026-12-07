@@ -8,6 +8,8 @@ import json, sys
 name = sys.argv[1]
 names = {i['name'] for p in json.load(open('/expected.json'))['packages'] for i in p['files']}
 groups = {
+    'bcompare': {'bcompare', 'bcompare-cinnamon', 'bcompare-kde4', 'bcompare-kde5', 'bcompare-mate',
+                 'bcompare-nautilus', 'bcompare-thunar'},
     'looking-glass': {'looking-glass', 'looking-glass-module-dkms', 'obs-plugin-looking-glass'},
     'sentencepiece': {'sentencepiece', 'python-sentencepiece'},
     'surge-cli': {'surge'},
@@ -715,9 +717,48 @@ for key in pathlib.Path('.').glob('*.key'):
     key.unlink()
 PY
 ;;
+  bcompare)
+python - <<'PY'
+import os, pathlib, re, subprocess
+owned = {}
+for line in pathlib.Path('/bcompare-files.txt').read_text().splitlines():
+    package, path = line.split(' ', 1)
+    owned.setdefault(package, set()).add(path)
+license = '/usr/share/licenses/bcompare/license_agreement.html'
+assert {'/usr/bin/bcompare', '/usr/lib/beyondcompare/BCompare', license} <= owned['bcompare'], owned['bcompare']
+assert 'License Agreement' in pathlib.Path(license).read_text(errors='replace'), license
+launcher = pathlib.Path('/usr/bin/bcompare').read_text()
+assert re.search(r'^BC_LIB=/usr/lib/beyondcompare$', launcher, re.M) and '/src/' not in launcher, launcher
+# The launcher adds these private library directories before starting the GUI.
+environment = {**os.environ, 'LD_LIBRARY_PATH': '/usr/lib/beyondcompare:/usr/lib/beyondcompare/qt4'}
+libraries = subprocess.check_output(['ldd', '/usr/lib/beyondcompare/BCompare'], env=environment, text=True)
+assert 'not found' not in libraries and 'libQt4Pas.so.5 => /usr/lib/beyondcompare/' in libraries, libraries
+print(libraries, end='')
+# Each file manager loads its extension from these directories by these entry points.
+extensions = {
+    'bcompare-nautilus': ('/usr/lib/nautilus/extensions-4/bcompare-ext-nautilus.so', 'nautilus_module_initialize'),
+    'bcompare-mate': ('/usr/lib/caja/extensions-2.0/bcompare-ext-caja.so', 'caja_module_initialize'),
+    'bcompare-cinnamon': ('/usr/lib/nemo/extensions-3.0/bcompare-ext-nemo.so', 'nemo_module_initialize'),
+    'bcompare-thunar': ('/usr/lib/thunarx-3/bcompare-ext-thunarx.so', 'thunar_extension_initialize'),
+    'bcompare-kde5': ('/usr/lib/qt/plugins/kf5/kfileitemaction/bcompare_ext_kde5.so', 'qt_plugin_instance'),
+}
+for package, (path, entry) in extensions.items():
+    assert path in owned[package], (package, sorted(owned[package]))
+    header = subprocess.check_output(['readelf', '-h', path], text=True)
+    assert 'DYN (Shared object file)' in header and 'Advanced Micro Devices X86-64' in header, (path, header)
+    symbols = subprocess.check_output(['nm', '-D', '--defined-only', path], text=True).split()
+    assert entry in symbols, (path, entry)
+    print(package, path, entry)
+kde4 = sorted(path for path in owned['bcompare-kde4'] if path.startswith('/usr/lib/kde4/') and path.endswith('.so'))
+assert len(kde4) == 1 and any(path.startswith('/usr/share/kde4/services/') and path.endswith('.desktop')
+                              for path in owned['bcompare-kde4']), sorted(owned['bcompare-kde4'])
+print('bcompare-kde4', kde4[0])
+PY
+;;
   *) echo "Unknown public consumer proof: $name" >&2; exit 2 ;;
 esac
 case "$name" in
+  bcompare) echo 'Scope: vendor binaries repackaged unmodified; installed license agreement, launcher path, complete shared-library resolution of the main program, and file-manager extension locations, architecture and entry points; no GUI launch, comparison or file-manager loading.' ;;
   blazetest-rs) echo 'Scope: local server XML selection, three latency requests and JSON results through an isolated loopback proxy; no public speedtest, throughput or TLS coverage.' ;;
   caffeinate) echo 'Scope: actual XTest pointer movement, restored position and clean SIGINT exit on disposable Xvfb; no host display or workstation sleep integration.' ;;
   cupp-git) echo 'Scope: real local wordlist expansion using installed year configuration, duplicate removal and length boundaries; no downloads or account data.' ;;
