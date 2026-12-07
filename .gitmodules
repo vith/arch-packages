@@ -198,3 +198,7 @@
 	path = recipes/osslsigncode
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/osslsigncode
+[submodule "recipes/isle"]
+	path = recipes/isle
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/isle
