@@ -429,6 +429,31 @@ class SourceContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'share an enrolled asset'):
                 sources.discover_release_tag(same,{})
 
+    def test_download_page_selects_highest_enrolled_line_and_rejects_regression(self):
+        watcher={'kind':'page','url':'https://vendor.example/download/v4',
+                 'version_pattern':r'/files/tool-(4\.[0-9]+\.[0-9]+)\.x86_64\.rpm'}
+        page={'text':''}
+        def fixture_fetch(url,destination=None,limit=sources.MAXIMUM):
+            self.assertEqual((url,limit),(watcher['url'],sources.PAGE_LIMIT))
+            return page['text'].encode()
+        links=lambda *versions:''.join('<a href="/files/tool-'+v+'.x86_64.rpm">' for v in versions)
+        with patch.object(sources,'fetch',fixture_fetch):
+            page['text']=links('4.4.9','4.4.10','5.2.8')+'<a href="/files/tool-4.9.9.i386.rpm">'
+            self.assertEqual(sources.discover_page(watcher,{'version':'4.4.9'}),
+                             {'kind':'page','version':'4.4.10','previous':'4.4.9'})
+            self.assertIsNone(sources.discover_page(watcher,{'version':'4.4.10'}))
+            with self.assertRaisesRegex(ValueError,'older than the accepted'):
+                sources.discover_page(watcher,{'version':'4.5.0'})
+            page['text']=links('5.2.8')
+            with self.assertRaisesRegex(ValueError,'lists no enrolled version'):
+                sources.discover_page(watcher,{'version':'4.4.10'})
+            page['text']=links('4.4.x')
+            with self.assertRaisesRegex(ValueError,'numeric'):
+                sources.discover_page({**watcher,'version_pattern':r'/files/tool-(4\.[^.]+\.[^.]+)\.x86_64\.rpm'},{})
+            for pattern in (r'/files/tool-4\.[0-9.]+\.rpm',r'tool-((4)\.[0-9.]+)\.rpm',None):
+                with self.subTest(pattern=pattern),self.assertRaisesRegex(ValueError,'page version pattern'):
+                    sources.discover_page({**watcher,'version_pattern':pattern},{})
+
     def test_public_sources_reject_credentials_and_localhost(self):
         for url in ['http://github.com/a/b','https://user:secret@github.com/a/b','https://localhost/repo.git']:
             with self.subTest(url=url),self.assertRaises(ValueError):sources.public_url(url)

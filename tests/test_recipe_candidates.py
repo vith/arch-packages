@@ -579,6 +579,23 @@ class RecipeCandidateBoundaries(unittest.TestCase):
             candidates.manual_provenance(previous, edited, provenance)
 
 
+    def test_human_archive_version_edit_derives_download_page_provenance(self):
+        source = {'id': 'archive', 'kind': 'archive', 'source': 'https://vendor.example/tool-4.4.7.tar.gz'}
+        previous = {'version': '4.4.7-2', 'sources': [source]}
+        edited = {'version': '4.4.8-1', 'sources': [{**source, 'source': 'https://vendor.example/tool-4.4.8.tar.gz'}]}
+        watcher = {'id': 'download-page', 'kind': 'page', 'source_id': 'archive', 'url': 'https://vendor.example/v4',
+                   'version_pattern': r'tool-(4\.[0-9.]+)\.rpm', 'accepted_version': '4.4.7'}
+        provenance = {'aur': None, 'watchers': [watcher]}
+        with patch.object(update.sources, 'fetch', side_effect=AssertionError('no page access')):
+            result, identities = candidates.manual_provenance(previous, edited, provenance)
+        self.assertEqual(identities, ['download-page'])
+        self.assertEqual(result['watchers'], [{**watcher, 'accepted_version': '4.4.8'}])
+        self.assertEqual(provenance['watchers'][0]['accepted_version'], '4.4.7')
+        edited['version'] = '4.4.8rc1-1'
+        with self.assertRaisesRegex(ValueError, 'numeric'):
+            candidates.manual_provenance(previous, edited, provenance)
+
+
     def test_source_enrollment_and_order_are_not_editable(self):
         old = {'sources': [{'id': 'one'}, {'id': 'two'}]}
         with self.assertRaisesRegex(ValueError, 'enrollment'):

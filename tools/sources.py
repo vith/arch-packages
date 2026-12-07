@@ -12,6 +12,8 @@ import urllib.request
 MAXIMUM = 805306368
 FIELDS = {'id','kind','source','url','ref','commit','tag_object','peeled_commit','release_id','asset_id','checksums','git_context'}
 HEX = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
+PAGE_LIMIT = 2*1024*1024
+PAGE_VERSION = re.compile(r'[0-9]+(?:\.[0-9]+)*')
 
 
 def canonical(value):
@@ -102,12 +104,12 @@ def public_url(url):
     return url
 
 
-def fetch(url, destination=None):
+def fetch(url, destination=None, limit=MAXIMUM):
     public_url(url)
     with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent':'arch-packages-source'}), timeout=120) as response:
         public_url(response.url)
-        data=response.read(MAXIMUM+1)
-    if len(data)>MAXIMUM:
+        data=response.read(limit+1)
+    if len(data)>limit:
         raise ValueError('source exceeds bounded download')
     if destination is not None:
         Path(destination).write_bytes(data)
@@ -312,6 +314,44 @@ def discover_release_tag(watcher, accepted):
             raise ValueError('accepted tag retargeted or missing')
         return None
     return {'kind':watcher['kind'],'tag':selected['tag_name'],'version':version,'release_id':selected.get('id'),'assets':selected.get('assets',[]),'previous':accepted.get('tag')}
+
+
+def page_pattern(watcher):
+    """Compile an enrolled download-page pattern with exactly one version capture."""
+    pattern=watcher.get('version_pattern')
+    if not isinstance(pattern,str) or not 1<=len(pattern)<=512:
+        raise ValueError('invalid page version pattern')
+    compiled=re.compile(pattern)
+    if compiled.groups!=1:
+        raise ValueError('page version pattern must capture exactly one version')
+    return compiled
+
+
+def page_version_key(version):
+    if not isinstance(version,str) or not PAGE_VERSION.fullmatch(version):
+        raise ValueError('page version must be numeric and dot-separated')
+    return tuple(map(int,version.split('.')))
+
+
+def discover_page(watcher, accepted):
+    """Select the highest enrolled version a vendor download page advertises.
+
+    The page is only a discovery signal. Proposals still fetch the enrolled
+    source URL and pin its bytes by checksum.
+    """
+    pattern=page_pattern(watcher)
+    text=fetch(watcher['url'],limit=PAGE_LIMIT).decode('utf-8','replace')
+    versions={match[1] for match in pattern.finditer(text)}
+    if not versions:
+        raise ValueError('download page lists no enrolled version')
+    selected=max(versions,key=page_version_key)
+    previous=accepted.get('version')
+    if previous is not None:
+        if page_version_key(selected)==page_version_key(previous):
+            return None
+        if page_version_key(selected)<page_version_key(previous):
+            raise ValueError('download page version is older than the accepted version')
+    return {'kind':'page','version':selected,'previous':previous}
 
 
 def discover_git(watcher, accepted):

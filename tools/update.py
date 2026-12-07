@@ -427,6 +427,21 @@ def _live_aur_provenance(watcher,current):
         raise ValueError('AUR provenance no longer authentic')
 
 
+def page_provenance(watcher,lock,policy):
+    """Bind a download-page watcher's accepted version to its enrolled archive."""
+    sources.page_pattern(watcher)
+    version=watcher.get('accepted_version')
+    sources.page_version_key(version)
+    source=next((s for s in lock['sources'] if s['id']==watcher.get('source_id')),None)
+    expected=next((s for s in policy['sources'] if s['id']==watcher.get('source_id')),None)
+    if source is None or expected is None or source['kind']!='archive':
+        raise ValueError('page watcher source is not an enrolled archive')
+    native=parse_version(lock['version'])
+    if (sources.format_source('{upstream_version}',expected,native)!=version
+            or source['source']!=sources.format_source(expected['source_template'],expected,native,source['commit'])):
+        raise ValueError('source lock and page version disagree')
+
+
 def _verify_provenance(old,new,lock,policy,verify_tag,verify_aur,watcher_id=None):
     if set(old)!=set(new) or any(old[k]!=new[k] for k in old if k not in {'aur','watchers'}):
         raise ValueError('unrelated provenance changed')
@@ -435,6 +450,12 @@ def _verify_provenance(old,new,lock,policy,verify_tag,verify_aur,watcher_id=None
     changed=[]
     for previous,current in zip(old['watchers'],new['watchers']):
         if previous==current:
+            continue
+        if previous['kind']=='page':
+            changed.append(previous['id'])
+            if any(previous.get(k)!=current.get(k) for k in previous.keys()|current.keys() if k!='accepted_version'):
+                raise ValueError('source watcher policy changed')
+            page_provenance(current,lock,policy)
             continue
         if previous['kind'] in {'release','tag'}:
             tag=current.get('accepted_tag')
@@ -1118,6 +1139,8 @@ def discover(output):
                     identity=provenance.get('aur') or {};transition=sources.discover_aur(configured,identity)
                 elif watcher['kind']=='git':
                     transition=sources.discover_git(configured,oldsource)
+                elif watcher['kind']=='page':
+                    transition=sources.discover_page(configured,{'version':watcher['accepted_version']})
                 else:
                     transition=sources.discover_release_tag(configured,identity)
                 if transition is None:
@@ -1164,6 +1187,8 @@ def discover(output):
                                 source['release_id']=transition['release_id'];source['asset_id']=assets[0]['id']
                     render_recipe(recipe,policy,version,{s['id']:s['checksums'] for s in lock['sources']})
                     updated=next(w for w in newpro['watchers'] if w['id']==watcher['id'])
+                    if transition['kind']=='page':
+                        updated['accepted_version']=transition['version']
                     if 'tag' in transition:
                         updated['accepted_tag']=transition['tag']
                         tag=sources.git('ls-remote',watcher['url'],'refs/tags/'+transition['tag']).splitlines()

@@ -473,6 +473,30 @@ class PendingImports(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.revise()
 
+    def test_intended_download_page_watcher_binds_enrolled_archive_version(self):
+        url = 'https://vendor.example/files/tool-4.4.7.tar.gz'
+        data = b'vendor archive'
+        policy = {**self.policy, 'sources': [{'id': 'archive', 'kind': 'archive', 'mutable': True,
+                                              'source_template': 'https://vendor.example/files/tool-{version}.tar.gz',
+                                              'url_template': 'https://vendor.example/files/tool-{version}.tar.gz',
+                                              'checksum_algorithm': 'sha256', 'checksum_index': 0}]}
+        lock = {'schema': 1, 'version': '4.4.7-2', 'sources': [{**dict.fromkeys(sources.FIELDS), 'id': 'archive', 'kind': 'archive',
+                                                               'source': url, 'url': url,
+                                                               'checksums': {'sha256': hashlib.sha256(data).hexdigest()}}]}
+        watcher = {'id': 'download-page', 'kind': 'page', 'url': 'https://vendor.example/download/v4', 'source_id': 'archive',
+                   'version_pattern': r'tool-(4\.[0-9.]+)\.rpm', 'accepted_version': '4.4.7'}
+        provenance = {'schema': 1, 'pkgbase': 'example', 'aur': None, 'watchers': [watcher]}
+        served = {url: data}
+        with patch.object(sources, 'fetch', side_effect=lambda value, *args, **kwargs: served[value]):
+            imports.validate_intended('example', policy, lock, provenance, self.root/'page-work')
+            for field, value in (('accepted_version', '4.4.8'), ('source_id', 'patch'), ('version_pattern', 'tool-4.rpm')):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    imports.validate_intended('example', policy, lock, {**provenance, 'watchers': [{**watcher, field: value}]},
+                                              self.root/('page-'+field))
+            served[url] = b'replaced archive'
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                imports.validate_intended('example', policy, lock, provenance, self.root/'page-replaced')
+
     def test_maintained_revision_rejects_source_and_watcher_substitution(self):
         self.stage_maintained_revision()
         baseline = copy.deepcopy(self.provenance)

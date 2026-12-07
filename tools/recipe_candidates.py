@@ -68,6 +68,12 @@ def edited_provenance(previous_lock, lock, provenance, watcher_id, *, related_ch
                       if source_id in {w.get('source_id'), *w.get('related_source_ids', [])}]
         if len(applicable) != 1:
             raise ValueError('changed remote source has ambiguous watcher enrollment')
+    if watcher['kind'] == 'page':
+        # Prepared candidates bind this version to the enrolled archive bytes.
+        version = u.parse_version(lock['version'])
+        u.sources.page_version_key(version)
+        watcher['accepted_version'] = version
+        return result
     if watcher['kind'] not in {'tag', 'release'}:
         return result
     source = next(s for s in lock['sources'] if s['id'] == watcher['source_id'])
@@ -136,7 +142,7 @@ def manual_provenance(previous_lock, lock, provenance):
         actual = changed.intersection(enrolled)
         if not actual:
             continue
-        if watcher['kind'] not in {'tag', 'release'}:
+        if watcher['kind'] not in {'tag', 'release', 'page'}:
             raise ValueError('changed remote source lacks exact-derived watcher provenance')
         if covered.intersection(actual):
             raise ValueError('changed remote source has ambiguous watcher enrollment')
