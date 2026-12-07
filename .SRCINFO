@@ -1,6 +1,6 @@
 pkgbase = apexshot
 	pkgdesc = Linux screenshot, annotation, OCR, and screen recording tool
-	pkgver = 0.4.0
+	pkgver = 0.4.1
 	pkgrel = 1
 	url = https://github.com/apex-shot/apexshot
 	arch = x86_64
@@ -54,7 +54,7 @@ pkgbase = apexshot
 	optdepends = wf-recorder: wlroots recording fallback
 	optdepends = wtype: Wayland input for scrolling captures
 	options = !lto
-	source = apexshot::git+https://github.com/apex-shot/apexshot.git#tag=v0.4.0
-	sha256sums = a07196997af5a444e2c3849dbeef9194b8c1a4dbaf80a53cf53c9be65be0692c
+	source = apexshot::git+https://github.com/apex-shot/apexshot.git#tag=v0.4.1
+	sha256sums = 981e8b477ad4bb6bc6b7fa1a3490c394ee3c0f297932baf6a9f757ee6548faab
 
 pkgname = apexshot
