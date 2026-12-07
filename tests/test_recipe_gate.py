@@ -149,7 +149,7 @@ class HarnessDigestTests(unittest.TestCase):
         self.assertEqual(harness_digest(self.root), self.expected(self.old_files))
 
     def test_new_manifest_binds_order_content_modes_and_declaring_source(self):
-        files = self.old_files + ["tools/dependency_repo.py", "keys/arch-packages.asc", "keys/n3t.asc"]
+        files = self.old_files + ["tools/dependency_repo.py", "keys/arch-packages.asc", "keys/chaotic-aur.asc"]
         declaration = "HARNESS_FILES = " + repr(tuple(files)) + "\n"
         self.fixture(files, declaration)
         original = harness_digest(self.root)

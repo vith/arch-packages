@@ -8,7 +8,10 @@ import urllib.parse
 import urllib.request
 
 FINGERPRINT = '9C293ABB1F701DA04BA2C0D5711FC9BDDC5AF617'
-N3T_FINGERPRINT = '433D492D0438666BBB7230BB91D0A55E51016A94'
+CHAOTIC_FINGERPRINT = '67BF8CA6DA181643C9723B4ED6C9442437365605'
+CHAOTIC_SERVER = 'https://cdn-mirror.chaotic.cx/$repo/$arch'
+# Chaotic-AUR publishes unsigned databases; its packages still need its pinned signature.
+CHAOTIC_SIGLEVEL = 'PackageRequired DatabaseOptional'
 
 
 LATEST_URL = 'https://github.com/vith/arch-packages/releases/latest'
@@ -67,7 +70,7 @@ def verify_primary_key(listing, fingerprint=FINGERPRINT):
 
 
 def _append_repository(name, key, fingerprint, server, work, run,
-                       *, config='/etc/pacman.conf', gpgdir=None):
+                       *, siglevel='Required', config='/etc/pacman.conf', gpgdir=None):
     home = Path(work) / (name + '-key-check')
     home.mkdir(mode=0o700)
     listing = run(['gpg', '--batch', '--no-options', '--homedir', str(home),
@@ -84,7 +87,7 @@ def _append_repository(name, key, fingerprint, server, work, run,
     run([*key_command, '--init'])
     run([*key_command, '--add', str(key)])
     run([*key_command, '--lsign-key', fingerprint])
-    config.write_text(existing + f'\n[{name}]\nSigLevel = Required\nServer = {server}\n')
+    config.write_text(existing + f'\n[{name}]\nSigLevel = {siglevel}\nServer = {server}\n')
 
 
 def _resolve_dependencies(dependencies, run):
@@ -115,27 +118,27 @@ def configure(root, work, run, dependencies):
     dependencies = sorted(set(dependencies))
     result = _resolve_dependencies(dependencies, run)
     repositories = (
-        ('vith-github', root / 'keys/arch-packages.asc', FINGERPRINT, latest_server),
-        ('vith-n3t-private', root / 'keys/n3t.asc', N3T_FINGERPRINT,
-         lambda: 'https://arch.n3t.work/repo'),
+        ('vith-github', root / 'keys/arch-packages.asc', FINGERPRINT, latest_server, 'Required'),
+        ('chaotic-aur', root / 'keys/chaotic-aur.asc', CHAOTIC_FINGERPRINT,
+         lambda: CHAOTIC_SERVER, CHAOTIC_SIGLEVEL),
     )
-    for name, key, fingerprint, server in repositories:
+    for name, key, fingerprint, server, siglevel in repositories:
         if result.returncode == 0:
             return
-        _append_repository(name, key, fingerprint, server(), work, run)
+        _append_repository(name, key, fingerprint, server(), work, run, siglevel=siglevel)
         result = _resolve_dependencies(dependencies, run)
     if result.returncode:
         raise RuntimeError('unresolved build dependencies: ' + result.stderr.strip())
 
 
-def configure_n3t(work, run=None, *, config='/etc/pacman.conf', gpgdir=None):
-    """Add only n3t, preserving a consumer's already pinned GH snapshot."""
+def configure_chaotic(work, run=None, *, config='/etc/pacman.conf', gpgdir=None):
+    """Add only Chaotic-AUR, preserving a consumer's already pinned GH snapshot."""
     if run is None:
         from tools.native import run
     root = Path(__file__).resolve().parent.parent
-    _append_repository('vith-n3t-private', root / 'keys/n3t.asc',
-                       N3T_FINGERPRINT, 'https://arch.n3t.work/repo', work, run,
-                       config=config, gpgdir=gpgdir)
+    _append_repository('chaotic-aur', root / 'keys/chaotic-aur.asc',
+                       CHAOTIC_FINGERPRINT, CHAOTIC_SERVER, work, run,
+                       siglevel=CHAOTIC_SIGLEVEL, config=config, gpgdir=gpgdir)
     command = ['pacman', '--config', str(config)]
     if gpgdir is not None:
         command += ['--gpgdir', str(gpgdir)]

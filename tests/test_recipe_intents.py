@@ -180,7 +180,7 @@ class CandidateIntentTests(unittest.TestCase):
         for root in (f.old, f.new):
             harness_files = {'tools/build.sh', 'tools/native.py', 'tools/sources.py',
                              'tools/recipe_gate.py', 'tools/github_api.py',
-                             'tools/dependency_repo.py', 'keys/arch-packages.asc', 'keys/n3t.asc'}
+                             'tools/dependency_repo.py', 'keys/arch-packages.asc', 'keys/chaotic-aur.asc'}
             for filename in set(recipe_state.CONTROLS) | harness_files:
                 target = root/filename
                 target.parent.mkdir(parents=True, exist_ok=True)

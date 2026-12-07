@@ -25,7 +25,7 @@ if [[ ${1:-} != --inside ]]; then
   docker cp "$root/tools/consumer-fixtures.json" "$container:/consumer-fixtures.json"
   docker cp "$root/tools/dependency_repo.py" "$container:/dependency_repo.py"
   tar -C "$root" -cf - tools/github_api.py tools/pacman_download.py | docker cp - "$container:/"
-  docker cp "$root/keys/n3t.asc" "$container:/n3t.asc"
+  docker cp "$root/keys/chaotic-aur.asc" "$container:/chaotic-aur.asc"
   docker cp "$root/keys/arch-packages.asc" "$container:/key.asc"
   docker cp "$root/keys/fingerprint" "$container:/fingerprint.txt"
   docker cp "$1" "$container:/expected.json"
@@ -91,7 +91,7 @@ Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
 SigLevel = Required
 Server = $server
 EOF
-# Only helper targets need Spotify; its signed n3t repository follows the fixed GH snapshot.
+# Only helper targets need Spotify; signed Chaotic-AUR packages follow the fixed GH snapshot.
 dependency_targets=()
 if python - <<'PY'
 import json,sys
@@ -99,17 +99,17 @@ names={i['name'] for p in json.load(open('/expected.json'))['packages'] for i in
 sys.exit(0 if names & {'spotify-adblock','spotify-remove-ad-banner'} else 1)
 PY
 then
-  mkdir -p /fresh/n3t /tools /keys
+  mkdir -p /fresh/chaotic-aur /tools /keys
   cp /dependency_repo.py /tools/
-  cp /n3t.asc /keys/n3t.asc
+  cp /chaotic-aur.asc /keys/chaotic-aur.asc
   PYTHONPATH=/ python - <<'PY'
 import subprocess
-from tools.dependency_repo import configure_n3t
+from tools.dependency_repo import configure_chaotic
 def run(command, *, stream=False):
     return subprocess.run(command, check=True, text=True, stdout=None if stream else subprocess.PIPE).stdout
-configure_n3t('/fresh/n3t', run=run, config='/fresh/pacman.conf', gpgdir='/fresh/gnupg')
+configure_chaotic('/fresh/chaotic-aur', run=run, config='/fresh/pacman.conf', gpgdir='/fresh/gnupg')
 PY
-  dependency_targets=(vith-n3t-private/spotify)
+  dependency_targets=(chaotic-aur/spotify)
 fi
 cp /fresh/pacman.conf /evidence/pacman.conf
 pacman --config /fresh/pacman.conf -Syy --noconfirm

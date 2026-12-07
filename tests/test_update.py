@@ -328,7 +328,7 @@ class CandidateBoundaries(unittest.TestCase):
         repository = Path(update.__file__).resolve().parents[1]
         harness = ('tools/build.sh', 'tools/native.py', 'tools/sources.py',
                    'tools/recipe_gate.py', 'tools/github_api.py', 'tools/dependency_repo.py',
-                   'keys/arch-packages.asc', 'keys/n3t.asc')
+                   'keys/arch-packages.asc', 'keys/chaotic-aur.asc')
         for name in dict.fromkeys((*recipe_state.CONTROLS, *harness)):
             target = destination/name
             target.parent.mkdir(parents=True, exist_ok=True)

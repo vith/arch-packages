@@ -38,7 +38,7 @@ work="$output/.harness"
 mkdir -p "$work/tools" "$work/keys"
 for module in native sources recipe_gate github_api dependency_repo; do cp -- "$root/tools/$module.py" "$work/tools/$module.py"; done
 cp -- "$root/keys/arch-packages.asc" "$work/keys/arch-packages.asc"
-cp -- "$root/keys/n3t.asc" "$work/keys/n3t.asc"
+cp -- "$root/keys/chaotic-aur.asc" "$work/keys/chaotic-aur.asc"
 cp -- "$root/tools/build.sh" "$work/tools/build.sh"
 docker cp "$work/." "$container:/harness"
 rm -r -- "$work"

@@ -43,10 +43,10 @@ class DependencyTrust(unittest.TestCase):
 
     def test_repository_keys_cannot_cross_authority_boundaries(self):
         gh = f'pub:\nfpr:::::::::{dependency_repo.FINGERPRINT}:\n'
-        n3t = f'pub:\nfpr:::::::::{dependency_repo.N3T_FINGERPRINT}:\n'
-        dependency_repo.verify_primary_key(n3t, dependency_repo.N3T_FINGERPRINT)
-        for listing, expected in ((gh, dependency_repo.N3T_FINGERPRINT),
-                                  (n3t, dependency_repo.FINGERPRINT)):
+        chaotic = f'pub:\nfpr:::::::::{dependency_repo.CHAOTIC_FINGERPRINT}:\n'
+        dependency_repo.verify_primary_key(chaotic, dependency_repo.CHAOTIC_FINGERPRINT)
+        for listing, expected in ((gh, dependency_repo.CHAOTIC_FINGERPRINT),
+                                  (chaotic, dependency_repo.FINGERPRINT)):
             with self.subTest(expected=expected), self.assertRaises(ValueError):
                 dependency_repo.verify_primary_key(listing, expected)
 
@@ -58,13 +58,13 @@ class DependencyResolution(unittest.TestCase):
         self.root = Path(self.session.name)
         self.config = self.root / 'pacman.conf'
         self.config.write_text('[core]\n[extra]\n')
-        self.packages = {'core': set(), 'extra': set(), 'vith-github': set(), 'vith-n3t-private': set()}
+        self.packages = {'core': set(), 'extra': set(), 'vith-github': set(), 'chaotic-aur': set()}
         self.providers = {}
         self.query_failure = None
         append = dependency_repo._append_repository
 
-        def append_private(*args):
-            return append(*args, config=self.config, gpgdir=self.root / 'gnupg')
+        def append_private(*args, **kwargs):
+            return append(*args, **kwargs, config=self.config, gpgdir=self.root / 'gnupg')
 
         for patcher in (
             patch.object(dependency_repo, '_append_repository', side_effect=append_private),
@@ -81,7 +81,7 @@ class DependencyResolution(unittest.TestCase):
 
     def execute(self, command, **kwargs):
         if '--show-keys' in command:
-            fingerprint = (dependency_repo.N3T_FINGERPRINT if command[-1].endswith('/n3t.asc')
+            fingerprint = (dependency_repo.CHAOTIC_FINGERPRINT if command[-1].endswith('/chaotic-aur.asc')
                            else dependency_repo.FINGERPRINT)
             return f'pub:\nfpr:::::::::{fingerprint}:\n'
         return ''
@@ -109,15 +109,17 @@ class DependencyResolution(unittest.TestCase):
         self.assertIn('SigLevel = Required', self.config.read_text())
 
     def test_external_fallback_is_used_only_after_github_cannot_resolve(self):
-        self.packages['vith-n3t-private'] = {'spotify'}
+        self.packages['chaotic-aur'] = {'spotify'}
         dependency_repo.configure(self.root, self.root, self.execute, {'spotify'})
-        self.assertEqual(self.repositories(), ['core', 'extra', 'vith-github', 'vith-n3t-private'])
-        self.assertEqual(self.config.read_text().count('SigLevel = Required'), 2)
+        self.assertEqual(self.repositories(), ['core', 'extra', 'vith-github', 'chaotic-aur'])
+        sections = self.config.read_text().split('\n[')
+        self.assertIn('SigLevel = Required\n', sections[-2])
+        self.assertIn('SigLevel = PackageRequired DatabaseOptional\n', sections[-1])
 
     def test_missing_dependency_after_all_tiers_is_an_explicit_failure(self):
         with self.assertRaisesRegex(RuntimeError, 'target not found: absent'):
             dependency_repo.configure(self.root, self.root, self.execute, {'absent'})
-        self.assertEqual(self.repositories(), ['core', 'extra', 'vith-github', 'vith-n3t-private'])
+        self.assertEqual(self.repositories(), ['core', 'extra', 'vith-github', 'chaotic-aur'])
 
     def test_missing_target_does_not_mask_an_operational_database_failure(self):
         self.query_failure = 'error: target not found: cargo\nerror: database is corrupted\n'
