@@ -100,6 +100,38 @@ class PendingImports(unittest.TestCase):
                 update.prepare(1, self.root/'unrelated-executable')
         self.assertFalse((self.root/'EXECUTED').exists())
 
+    def test_never_built_pending_import_can_be_withdrawn_completely(self):
+        self.assertEqual(self.admit(), ['example'])
+        withdrawn = self.root/'withdrawn'
+        def fresh():
+            shutil.rmtree(withdrawn, ignore_errors=True)
+            shutil.copytree(self.old, withdrawn)
+            update.dump(withdrawn/'packages.json', {'schema': 1, 'packages': [], 'imports': []})
+        def withdraw():
+            return imports.validate_admission(self.new, withdrawn, {'example': self.commit}, {}, self.root/'withdrawal')
+        fresh()
+        self.assertEqual(withdraw(), [])
+        self.assertFalse((self.root/'EXECUTED').exists())
+        leftovers = (('inputs/example.json', lambda path: update.dump(path, self.lock)),
+                     ('upstream/example.json', lambda path: update.dump(path, self.provenance)),
+                     ('recipes/example', lambda path: shutil.copytree(self.origin, path, ignore=shutil.ignore_patterns('.git'))),
+                     ('.gitmodules', lambda path: shutil.copyfile(self.new/'.gitmodules', path)))
+        for relative, restore in leftovers:
+            with self.subTest(retained=relative):
+                fresh()
+                path = withdrawn/relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.is_file():
+                    path.unlink()
+                restore(path)
+                with self.assertRaises(ValueError):
+                    withdraw()
+        fresh()
+        (withdrawn/'tools').mkdir()
+        (withdrawn/'tools'/'untrusted.py').write_text('raise RuntimeError()')
+        with self.assertRaisesRegex(ValueError, 'non-metadata'):
+            withdraw()
+
     def test_mismatched_module_identity_is_not_metadata_admission(self):
         (self.new/'.gitmodules').write_text('[submodule "recipes/example"]\npath = recipes/example\nurl = https://github.com/other/repo.git\nbranch = pkg/example\n')
         with self.assertRaises(ValueError):
