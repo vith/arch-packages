@@ -1,8 +1,7 @@
 pkgbase = bcompare4
 	pkgver = 4.4.7.28397
-	pkgrel = 1
+	pkgrel = 2
 	url = https://www.scootersoftware.com
-	arch = i686
 	arch = x86_64
 	groups = utility
 	license = custom
@@ -15,10 +14,8 @@ pkgbase = bcompare4
 	depends = libxrandr
 	depends = zlib
 	options = !strip
-	source_i686 = https://www.scootersoftware.com/bcompare-4.4.7.28397.i386.tar.gz
-	sha256sums_i686 = 0308a4d2b400519ec956418f2091886899ec04d4d6e51110ee1deb051dd7fc92
-	source_x86_64 = https://www.scootersoftware.com/bcompare-4.4.7.28397.x86_64.tar.gz
-	sha256sums_x86_64 = 0b37a3ceceb4d42193944c2b88818c38b9edfe4cf89818a29dddf006adffcf61
+	source = https://www.scootersoftware.com/files/bcompare-4.4.7.28397.x86_64.tar.gz
+	sha256sums = 0b37a3ceceb4d42193944c2b88818c38b9edfe4cf89818a29dddf006adffcf61
 
 pkgname = bcompare4
 	pkgdesc = Beyond Compare 4: Compare, sync, and merge files and folders
@@ -29,33 +26,45 @@ pkgname = bcompare4
 	optdepends = bcompare4-thunar: Thunar service menus for Beyond Compare 4
 	optdepends = bcompare4-cinnamon: Cinnamon service menus for Beyond Compare 4
 	optdepends = bcompare4-mate: MATE service menus for Beyond Compare 4
+	provides = bcompare
+	conflicts = bcompare
 
 pkgname = bcompare4-kde5
 	pkgdesc = KDE Plasma 5 service menus for Beyond Compare 4
 	install = bcompare4-kde5.install
 	depends = bcompare4
-	depends = kinit
+	provides = bcompare-kde5
+	conflicts = bcompare-kde5
 
 pkgname = bcompare4-kde4
 	pkgdesc = KDE 4 service menus for Beyond Compare 4
 	depends = bcompare4
+	provides = bcompare-kde4
+	conflicts = bcompare-kde4
 	conflicts = bcompare-kde
-	replaces = bcompare-kde
 
 pkgname = bcompare4-nautilus
 	pkgdesc = Gnome service menus for Beyond Compare 4
 	depends = bcompare4
+	provides = bcompare-nautilus
 	provides = bcompare-gnome
+	conflicts = bcompare-nautilus
 
 pkgname = bcompare4-thunar
 	pkgdesc = Xfce service menus for Beyond Compare 4
 	depends = bcompare4
+	provides = bcompare-thunar
 	provides = bcompare-xfce
+	conflicts = bcompare-thunar
 
 pkgname = bcompare4-cinnamon
 	pkgdesc = Cinnamon service menus for Beyond Compare 4
 	depends = bcompare4
+	provides = bcompare-cinnamon
+	conflicts = bcompare-cinnamon
 
 pkgname = bcompare4-mate
 	pkgdesc = MATE service menus for Beyond Compare 4
 	depends = bcompare4
+	provides = bcompare-mate
+	conflicts = bcompare-mate
