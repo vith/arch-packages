@@ -13,17 +13,15 @@
 pkgbase=bcompare
 pkgname=('bcompare' 'bcompare-kde5' 'bcompare-kde4' 'bcompare-nautilus' 'bcompare-thunar' 'bcompare-cinnamon' 'bcompare-mate')
 pkgver=4.4.7.28397
-pkgrel=1
-arch=('i686' 'x86_64')
+pkgrel=2
+arch=('x86_64')
 url='https://www.scootersoftware.com'
 license=('custom')
 groups=('utility')
 depends=('fontconfig' 'libsm' 'libxcursor' 'libxft' 'libxinerama'  'libxrandr' 'zlib')
 makedepends=('sed')
-source_x86_64=("https://www.scootersoftware.com/${pkgbase}-${pkgver}.x86_64.tar.gz")
-source_i686=("https://www.scootersoftware.com/${pkgbase}-${pkgver}.i386.tar.gz")
-sha256sums_i686=('0308a4d2b400519ec956418f2091886899ec04d4d6e51110ee1deb051dd7fc92')
-sha256sums_x86_64=('0b37a3ceceb4d42193944c2b88818c38b9edfe4cf89818a29dddf006adffcf61')
+source=("https://www.scootersoftware.com/files/${pkgbase}-${pkgver}.x86_64.tar.gz")
+sha256sums=('0b37a3ceceb4d42193944c2b88818c38b9edfe4cf89818a29dddf006adffcf61')
 options=('!strip') # Do not strip binaries because it breaks them down
 
  prepare() {
@@ -42,9 +40,11 @@ options=('!strip') # Do not strip binaries because it breaks them down
   mkdir -p "${_install_dir}/usr/share/kde4/services"
 
   # Set up Gnome service menus
-  mkdir -p "${_install_dir}/usr/lib/nautilus/extensions-3.0"
+  # Directories the current Arch file managers load; install.sh selects
+  # the matching vendor build (Nautilus 43+ needs the extensions-4 one)
+  mkdir -p "${_install_dir}/usr/lib/nautilus/extensions-4"
   mkdir -p "${_install_dir}/usr/lib/nemo/extensions-3.0"
-  mkdir -p "${_install_dir}/usr/lib/caja/extensions-3.0"
+  mkdir -p "${_install_dir}/usr/lib/caja/extensions-2.0"
 
   # Set up Xfce service menus
   mkdir -p "${_install_dir}/usr/lib/thunarx-2"
@@ -99,17 +99,17 @@ package_bcompare() {
   rm -rf "${pkgdir}/usr/lib/nemo"
 
   #Clean unneded files
-  if [ "$CARCH" = "x86_64" ]; then
-    rm "${pkgdir}/usr/lib/beyondcompare/bcmount32"
-  elif [ "$CARCH" = "i686" ]; then
-    rm "${pkgdir}/usr/lib/beyondcompare/bcmount64"
-  fi
+  rm "${pkgdir}/usr/lib/beyondcompare/bcmount32"
   pushd usr/lib/beyondcompare/ > /dev/null
   rm -f uninstall.sh RPM-GPG-KEY-scootersoftware scootersoftware.repo kde_context_menu
   mv help "${pkgdir}/usr/share/doc/beyondcompare"
   mv README "${pkgdir}/usr/share/doc/beyondcompare/"
   rm -rf ext
   popd > /dev/null
+
+  # The license agreement requires itself to accompany every copy
+  install -Dm644 "${pkgdir}/usr/share/doc/beyondcompare/license_agreement.html" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/license_agreement.html"
 
   # Link help where Help -> Contents option is expecting to find it
   ln -sf "/usr/share/doc/beyondcompare" "${pkgdir}/usr/lib/beyondcompare/help"
@@ -124,7 +124,7 @@ package_bcompare() {
 
 package_bcompare-kde5() {
   pkgdesc="KDE Plasma 5 service menus for Beyond Compare 4"
-  depends=('bcompare' 'kinit')
+  depends=('bcompare')
   install=${pkgbase}-kde5.install
 
    msg2 "Packaging KDE Plasma 5 service menus..."
