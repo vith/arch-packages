@@ -4,7 +4,7 @@
 > **AI slop**
 > AI assistants authored substantial project automation and documentation. Source code and tests exist but do not guarantee correctness or security. Independently review the project before trusting or installing it.
 
-Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as signed GitHub Releases. All executable packages are built from source, not repackaged upstream binaries. Packages appear as `vith-github/<package>` in pacman and paru. The source project remains at [vith/arch-packages](https://github.com/vith/arch-packages).
+Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as signed GitHub Releases. Executable packages are built from source, with one exception: Beyond Compare 4 repackages the vendor's unmodified binaries. Packages appear as `vith-github/<package>` in pacman and paru. The source project remains at [vith/arch-packages](https://github.com/vith/arch-packages).
 
 ## Packages
 
@@ -17,6 +17,7 @@ Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as 
 | `oh-my-pi-vith-git` | [vith/oh-my-pi](https://github.com/vith/oh-my-pi) |
 | `python-google-genai` | AUR-derived recipe |
 | `apexshot` | [Upstream source tags](https://github.com/apex-shot/apexshot), maintained source-build recipe |
+| `bcompare` and its file-manager extensions | Unmodified Beyond Compare 4 binaries from [Scooter Software](https://www.scootersoftware.com/download/v4), updated within the 4.x line |
 
 `nasctui` replaces `nasc-tui-bin` and keeps the `nasc` command. The archive-mounter package contains a desktop entry rather than a compiled program. Carapace is compiled from Go source; `carapace-bin` is the upstream source repository's name, not a prebuilt package input.
 
@@ -25,6 +26,8 @@ Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as 
 The Google SDK recipe omits the unavailable `python-sentencepiece` build/test dependency. Upstream already excludes tokenizer tests; the optional runtime dependency is unchanged.
 
 ApexShot includes its native capture overlay and optional GNOME Shell integration for Shell 48–50. Its extension payload includes every top-level runtime JavaScript module, without upstream tests or development documentation. The extension is installed system-wide but is not enabled automatically. Log out and back in after installation, then enable **ApexShot** in GNOME Extensions if desired. The package does not enable desktop autostart.
+
+Beyond Compare 4 is proprietary software from Scooter Software, redistributed unmodified and free of charge with its license agreement, which is installed at `/usr/share/licenses/bcompare/license_agreement.html`. No license key is included; the program runs as a trial until you enter your own key. Only Beyond Compare 4 releases are tracked; Beyond Compare 5 is a separate product and is not offered. The split packages `bcompare-nautilus`, `bcompare-thunar`, `bcompare-cinnamon`, `bcompare-mate`, `bcompare-kde5` and `bcompare-kde4` add context-menu extensions for those file managers. The KDE extensions target Plasma 5 and KDE 4 and do not load in Plasma 6.
 
 ## Install
 
