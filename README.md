@@ -17,7 +17,7 @@ Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as 
 | `oh-my-pi-vith-git` | [vith/oh-my-pi](https://github.com/vith/oh-my-pi) |
 | `python-google-genai` | AUR-derived recipe |
 | `apexshot` | [Upstream source tags](https://github.com/apex-shot/apexshot), maintained source-build recipe |
-| `bcompare` and its file-manager extensions | Unmodified Beyond Compare 4 binaries from [Scooter Software](https://www.scootersoftware.com/download/v4), updated within the 4.x line |
+| `bcompare4` and its file-manager extensions | Unmodified Beyond Compare 4 binaries from [Scooter Software](https://www.scootersoftware.com/download/v4), updated within the 4.x line |
 
 `nasctui` replaces `nasc-tui-bin` and keeps the `nasc` command. The archive-mounter package contains a desktop entry rather than a compiled program. Carapace is compiled from Go source; `carapace-bin` is the upstream source repository's name, not a prebuilt package input.
 
@@ -27,7 +27,7 @@ The Google SDK recipe omits the unavailable `python-sentencepiece` build/test de
 
 ApexShot includes its native capture overlay and optional GNOME Shell integration for Shell 48–50. Its extension payload includes every top-level runtime JavaScript module, without upstream tests or development documentation. The extension is installed system-wide but is not enabled automatically. Log out and back in after installation, then enable **ApexShot** in GNOME Extensions if desired. The package does not enable desktop autostart.
 
-Beyond Compare 4 is proprietary software from Scooter Software, redistributed unmodified and free of charge with its license agreement, which is installed at `/usr/share/licenses/bcompare/license_agreement.html`. No license key is included; the program runs as a trial until you enter your own key. Only Beyond Compare 4 releases are tracked; Beyond Compare 5 is a separate product and is not offered. The split packages `bcompare-nautilus`, `bcompare-thunar`, `bcompare-cinnamon`, `bcompare-mate`, `bcompare-kde5` and `bcompare-kde4` add context-menu extensions for those file managers. The KDE extensions target Plasma 5 and KDE 4 and do not load in Plasma 6.
+Beyond Compare 4 is proprietary software from Scooter Software, redistributed unmodified and free of charge with its license agreement, which is installed at `/usr/share/licenses/bcompare4/license_agreement.html`. No license key is included; the program runs as a trial until you enter your own key. Only Beyond Compare 4 releases are tracked; Beyond Compare 5 is a separate product and is not offered. The packages are named `bcompare4` and `bcompare4-*` because the AUR's `bcompare` packages are Beyond Compare 5. Each conflicts with its `bcompare*` counterpart, so installing `bcompare4` removes an installed `bcompare`; the command is still `bcompare`. The split packages `bcompare4-nautilus`, `bcompare4-thunar`, `bcompare4-cinnamon`, `bcompare4-mate`, `bcompare4-kde5` and `bcompare4-kde4` add context-menu extensions for those file managers. The KDE extensions target Plasma 5 and KDE 4 and do not load in Plasma 6.
 
 ## Install
 
