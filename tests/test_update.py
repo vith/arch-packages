@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools import recipe_state, update
+from tools import recipe_gate, recipe_state, update
 
 
 SRCINFO='pkgbase = example\n\tpkgver = 1.0\n\tpkgrel = 1\n\tarch = x86_64\npkgname = example\n'
@@ -206,6 +206,77 @@ class CandidateBoundaries(unittest.TestCase):
         changed=copy.deepcopy(new);changed['watchers'][0]['version_prefix']='C'
         with self.assertRaises(ValueError):
             update.verify_provenance(old,changed,lock,policy)
+
+    def test_download_page_update_is_mechanical_and_pins_archive_bytes(self):
+        page_url='https://vendor.example/download/v4'
+        template='https://vendor.example/files/tool-{version}.x86_64.tar.gz'
+        archive=lambda version: template.format(version=version)
+        bytes_by_version={'4.4.7.28397':b'accepted archive','4.4.8.29000':b'new archive'}
+        digest=lambda version: hashlib.sha256(bytes_by_version[version]).hexdigest()
+        rpm=lambda *versions: ''.join('<a href="/files/tool-'+v+'.x86_64.rpm">' for v in versions)
+        served={page_url: rpm('4.4.7.28397','5.2.8.33052').encode()}
+        served.update({archive(v): data for v,data in bytes_by_version.items()})
+        def fetch(url,destination=None,limit=update.sources.MAXIMUM):
+            data=served[url]
+            self.assertLessEqual(len(data),limit)
+            return data
+        old_sum=digest('4.4.7.28397')
+        policy={'sources':[{'id':'tool-archive','kind':'archive','mutable':True,'source_template':template,'url_template':template,
+                            'checksum_algorithm':'sha256','checksum_index':0}],
+                'automatic':{'version':{'assignment':'pkgver','derivation':'literal-upstream-version',
+                                        'literal_assignment':'pkgver=4.4.7.28397','template':r'^[0-9]+(?:\.[0-9]+)*$'},
+                             'pkgrel':{'assignment':'pkgrel','literal_assignment':'pkgrel=2','value':'1'},
+                             'checksum_array':{'assignment':'sha256sums','literal':"sha256sums=('"+old_sum+"')",'values':[old_sum]},
+                             'checksums':[{'algorithm':'sha256','assignment':'sha256sums','index':0,'literal':old_sum,'source_id':'tool-archive'}]}}
+        old=self.root/'old';recipe=old/'recipes/example';recipe.mkdir(parents=True)
+        (recipe/'PKGBUILD').write_text("pkgname=example\npkgver=4.4.7.28397\npkgrel=2\narch=('x86_64')\n"
+                                       'source=("https://vendor.example/files/tool-${pkgver}.x86_64.tar.gz")\n'
+                                       "sha256sums=('"+old_sum+"')\n")
+        (recipe/'.SRCINFO').write_text('pkgbase = example\n\tpkgver = 4.4.7.28397\n\tpkgrel = 2\n\tarch = x86_64\n'
+                                       '\tsource = '+archive('4.4.7.28397')+'\n\tsha256sums = '+old_sum+'\n\npkgname = example\n')
+        source={**dict.fromkeys(update.sources.FIELDS),'id':'tool-archive','kind':'archive','source':archive('4.4.7.28397'),
+                'url':archive('4.4.7.28397'),'checksums':{'sha256':old_sum}}
+        oldlock={'schema':1,'version':'4.4.7.28397-2','sources':[source]}
+        watcher={'id':'download-page','kind':'page','url':page_url,'source_id':'tool-archive',
+                 'version_pattern':r'/files/tool-(4\.[0-9]+\.[0-9]+\.[0-9]+)\.x86_64\.rpm','accepted_version':'4.4.7.28397'}
+        oldpro={'schema':1,'pkgbase':'example','aur':None,'watchers':[watcher]}
+        update.dump(old/'inputs/example.json',oldlock);update.dump(old/'upstream/example.json',oldpro)
+        def discover(label):
+            with patch.object(update.sources,'fetch',fetch),patch.object(update,'ROOT',old), \
+                    patch.object(update,'control_checkout',return_value=('a'*40,{'example':'b'*40})), \
+                    patch.object(update,'policy_at',return_value={'example':policy}):
+                update.discover(self.root/label)
+            return update.load(self.root/label/'receipts.json')['receipts']
+        # The next major version on the same page is outside the enrolled line.
+        self.assertTrue(discover('unchanged')[0]['unchanged'])
+        served[page_url]=rpm('4.4.7.28397','4.4.8.29000','5.2.8.33052').encode()
+        receipt=discover('advanced')[0]
+        new_sum=digest('4.4.8.29000')
+        self.assertEqual(receipt['lock']['version'],'4.4.8.29000-1')
+        self.assertEqual(receipt['lock']['sources'][0]['source'],archive('4.4.8.29000'))
+        self.assertEqual(receipt['lock']['sources'][0]['checksums'],{'sha256':new_sum})
+        self.assertEqual(receipt['provenance']['watchers'],[{**watcher,'accepted_version':'4.4.8.29000'}])
+        proposed=self.root/'advanced/example/download-page/recipe'
+        self.assertIn("pkgver=4.4.8.29000\npkgrel=1\n",(proposed/'PKGBUILD').read_text())
+        self.assertIn("sha256sums=('"+new_sum+"')",(proposed/'PKGBUILD').read_text())
+        new=self.root/'new';shutil.copytree(old,new);shutil.rmtree(new/'recipes/example')
+        shutil.copytree(proposed,new/'recipes/example')
+        update.dump(new/'inputs/example.json',receipt['lock']);update.dump(new/'upstream/example.json',receipt['provenance'])
+        with patch.object(update.sources,'fetch',fetch):
+            transition=update.independent_transition(old,new,'example',policy,self.root/'verify')
+            self.assertEqual(recipe_gate.classify_recipe_update(recipe,new/'recipes/example',{**policy,'_verified_transition':transition})['decision'],'mechanical')
+            self.assertTrue(recipe_gate.verify_automatic_recipe(recipe,new/'recipes/example',policy,oldlock,receipt['lock'],transition))
+            for field,value in (('accepted_version','4.4.9.1'),('version_pattern',r'/files/tool-([0-9.]+)\.x86_64\.rpm')):
+                with self.subTest(field=field),self.assertRaises(ValueError):
+                    changed=copy.deepcopy(receipt['provenance']);changed['watchers'][0][field]=value
+                    update.verify_provenance(oldpro,changed,receipt['lock'],policy)
+            bytes_by_version['4.4.8.29000']=b'replaced archive';served[archive('4.4.8.29000')]=b'replaced archive'
+            with self.assertRaisesRegex(ValueError,'checksum mismatch'):
+                update.independent_transition(old,new,'example',policy,self.root/'tampered')
+            served[page_url]=rpm('4.4.6.27483').encode()
+            with self.assertRaises(Exception) as regressed:
+                discover('regressed')
+            self.assertIn('older than the accepted',str(regressed.exception.errors[0]['error']))
 
     def test_grouped_release_provenance_authenticates_each_asset_without_primary_reuse(self):
         git=update.sources.git

@@ -245,7 +245,7 @@ def validate_maintained_revision(previous_policy, policy, previous_lock, lock,
             raise ValueError('maintained refresh changed source identity')
     covered = set()
     for watcher in previous_provenance['watchers']:
-        if watcher.get('kind') not in {'git', 'tag', 'release'}:
+        if watcher.get('kind') not in {'git', 'tag', 'release', 'page'}:
             raise ValueError('non-AUR refresh has unsupported watcher')
         identities = [watcher.get('source_id'), *watcher.get('related_source_ids', [])]
         if None in identities or covered.intersection(identities) or len(set(identities)) != len(identities):
@@ -303,7 +303,7 @@ def validate_intended(name, policy, lock, provenance, work, *, canonical_aur=Fal
     source_ids = {s['id'] for s in lock['sources']}
     for watcher in provenance['watchers']:
         identity = watcher.get('id')
-        if not isinstance(identity, str) or not NAME.fullmatch(identity) or identity in identities or watcher.get('kind') not in {'aur', 'git', 'tag', 'release'}:
+        if not isinstance(identity, str) or not NAME.fullmatch(identity) or identity in identities or watcher.get('kind') not in {'aur', 'git', 'tag', 'release', 'page'}:
             raise ValueError('invalid intended watcher enrollment')
         identities.add(identity)
         sources.public_url(watcher['url'])
@@ -334,6 +334,8 @@ def validate_intended(name, policy, lock, provenance, work, *, canonical_aur=Fal
                     asset_names.add(asset_name)
                 if identity == watcher['source_id'] or watcher['kind'] == 'release' and source['kind'] == 'release':
                     u._live_tag_provenance(watcher, watcher, source)
+        elif watcher['kind'] == 'page':
+            u.page_provenance(watcher, lock, policy)
         elif watcher['kind'] == 'git':
             source = next((s for s in lock['sources'] if s['id'] == watcher.get('source_id')), None)
             if source is None or source['kind'] != 'git' or watcher.get('ref') != source['ref'] or watcher['url'] != source['url']:
