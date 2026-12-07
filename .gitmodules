@@ -202,3 +202,7 @@
 	path = recipes/isle
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/isle
+[submodule "recipes/bcompare"]
+	path = recipes/bcompare
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/bcompare
