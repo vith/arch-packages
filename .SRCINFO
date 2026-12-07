@@ -1,6 +1,6 @@
 pkgbase = oh-my-pi-vith-git
 	pkgdesc = Oh My Pi coding agent — vith fork
-	pkgver = 19.4.8.vith.r500.g0e5cfa9a37af
+	pkgver = 19.4.8.vith.r503.g8e9ff25e56a4
 	pkgrel = 1
 	url = https://github.com/vith/oh-my-pi
 	arch = x86_64
