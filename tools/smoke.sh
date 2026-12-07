@@ -484,8 +484,8 @@ groups={
     'regclient-regbot': {'regclient-regbot'},
     'looking-glass': {'looking-glass','looking-glass-module-dkms','obs-plugin-looking-glass'},
     'sentencepiece': {'sentencepiece','python-sentencepiece'}, 'surge-cli': {'surge'},
-    'bcompare': {'bcompare','bcompare-cinnamon','bcompare-kde4','bcompare-kde5','bcompare-mate',
-                 'bcompare-nautilus','bcompare-thunar'},
+    'bcompare4': {'bcompare4','bcompare4-cinnamon','bcompare4-kde4','bcompare4-kde5','bcompare4-mate',
+                  'bcompare4-nautilus','bcompare4-thunar'},
 }
 single=('pi','podcheck','spotify-adblock','spotify-remove-ad-banner','ttf-ioskeley-mono',
         'ttf-ioskeley-mono-unhinted','vet','airgorah','asleap',
@@ -514,7 +514,7 @@ public_proof_files() {
   local -a outputs
   case "$1" in
     terminus-font-ttf) outputs=(terminus-font-ttf) ;;
-    bcompare) outputs=(bcompare bcompare-cinnamon bcompare-kde4 bcompare-kde5 bcompare-mate bcompare-nautilus bcompare-thunar) ;;
+    bcompare4) outputs=(bcompare4 bcompare4-cinnamon bcompare4-kde4 bcompare4-kde5 bcompare4-mate bcompare4-nautilus bcompare4-thunar) ;;
     *) return 0 ;;
   esac
   package_files "${outputs[@]}" > "/fresh/root/$1-files.txt" 2> "/evidence/$1-consumer.txt"

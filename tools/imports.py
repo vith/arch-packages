@@ -139,7 +139,10 @@ def activate(value, item):
 
 
 def validate_admission(old, new, oldpins, newpins, work):
-    """Return admitted/revised pending names, or None for the ordinary route."""
+    """Return admitted/revised pending names, or None for the ordinary route.
+
+    A pending import was never accepted or published, so admission may also
+    withdraw it, removing its registration, recipe pin and intended data."""
     from tools import update as u
     before, accepted, pending = registry(old)
     after, newaccepted, newpending = registry(new)
@@ -163,28 +166,35 @@ def validate_admission(old, new, oldpins, newpins, work):
                     raise ValueError('ordinary main route cannot change pending intended data')
         return None
     added = set(newpending)-set(pending)
+    withdrawn = set(pending)-set(newpending)
     from tools import recipes
     recipes._modules(Path(old), u.repository())
     recipes._modules(Path(new), u.repository())
-    if not (added or revised) or accepted != newaccepted or not set(pending) <= set(newpending):
-        raise ValueError('admission may only add or revise pending imports')
-    if any(newpending[name]['origin'] != item['origin'] for name, item in pending.items()):
+    if not (added or revised or withdrawn) or accepted != newaccepted:
+        raise ValueError('admission may only add, revise or withdraw pending imports')
+    if any(newpending[name]['origin'] != item['origin'] for name, item in pending.items() if name not in withdrawn):
         raise ValueError('pending revision cannot change imported origin')
     intended = added | revised
     expected = copy.deepcopy(before)
-    expected['imports'] = [newpending[item['pkgbase']] for item in before.get('imports', [])] + [
+    expected['imports'] = [newpending[item['pkgbase']] for item in before.get('imports', [])
+                           if item['pkgbase'] not in withdrawn] + [
         item for item in after.get('imports', []) if item['pkgbase'] in added]
     if after != expected:
         raise ValueError('admission changed unrelated registry data')
-    if set(newpins) != set(accepted)|set(newpending) or any(newpins.get(n) != pin for n, pin in oldpins.items()):
+    if (set(newpins) != set(accepted)|set(newpending)
+            or any(newpins.get(n) != pin for n, pin in oldpins.items() if n not in withdrawn)):
         raise ValueError('admission changed or omitted existing recipe pins')
+    for name in withdrawn:
+        if any((Path(new)/relative).exists() or (Path(new)/relative).is_symlink()
+               for relative in ('recipes/'+name, 'inputs/'+name+'.json', 'upstream/'+name+'.json')):
+            raise ValueError('withdrawn pending import retained its recipe or intended data')
     a = {row['path']: row for row in tree_manifest(old)}
     b = {row['path']: row for row in tree_manifest(new)}
     changed = {p for p in a.keys()|b.keys() if a.get(p) != b.get(p)}
     allowed = {'packages.json', '.gitmodules', 'README.md'}
-    for name in intended:
+    for name in intended | withdrawn:
         allowed.update({'inputs/'+name+'.json', 'upstream/'+name+'.json'})
-    if any(path not in allowed and not any(path.startswith('recipes/'+n+'/') for n in added) for path in changed):
+    if any(path not in allowed and not any(path.startswith('recipes/'+n+'/') for n in added | withdrawn) for path in changed):
         raise ValueError('admission contains non-metadata or existing package changes')
     for name in sorted(intended):
         item = verify_predecessor(new, name, newpins, Path(work)/name)
