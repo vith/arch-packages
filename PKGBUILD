@@ -1,7 +1,7 @@
 # Maintainer: vith
 # Independently maintained recipe; upstream installer/build shell wrappers are not used.
 pkgname=apexshot
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc='Linux screenshot, annotation, OCR, and screen recording tool'
 arch=('x86_64')
@@ -56,7 +56,7 @@ optdepends=(
   'wtype: Wayland input for scrolling captures'
 )
 source=("apexshot::git+https://github.com/apex-shot/apexshot.git#tag=v${pkgver}")
-sha256sums=('a07196997af5a444e2c3849dbeef9194b8c1a4dbaf80a53cf53c9be65be0692c')
+sha256sums=('981e8b477ad4bb6bc6b7fa1a3490c394ee3c0f297932baf6a9f757ee6548faab')
 options=('!lto')
 
 prepare() {
