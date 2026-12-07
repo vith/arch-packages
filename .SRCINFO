@@ -1,0 +1,9 @@
+pkgbase = isle
+	pkgdesc = Notch-style island for the GNOME Shell top bar
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/zickrian/isle
+	arch = x86_64
+	license = GPL-3.0-or-later
+
+pkgname = isle
