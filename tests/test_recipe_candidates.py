@@ -313,7 +313,7 @@ class RecipeCandidateBoundaries(unittest.TestCase):
         update.dump(old/'upstream/example.json', provenance)
         (old/'build-image.txt').write_text('ghcr.io/archlinux/archlinux@sha256:' + 'f'*64)
         repo = Path(candidates.__file__).parents[1]
-        for filename in set(recipe_state.CONTROLS) | {'tools/build.sh', 'tools/native.py', 'tools/sources.py', 'tools/recipe_gate.py', 'tools/github_api.py', 'tools/dependency_repo.py', 'keys/arch-packages.asc', 'keys/n3t.asc'}:
+        for filename in set(recipe_state.CONTROLS) | {'tools/build.sh', 'tools/native.py', 'tools/sources.py', 'tools/recipe_gate.py', 'tools/github_api.py', 'tools/dependency_repo.py', 'keys/arch-packages.asc', 'keys/chaotic-aur.asc'}:
             destination = old/filename
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(repo/filename, destination)

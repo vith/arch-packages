@@ -17,7 +17,7 @@ SINGLE = {"pkgbase", "pkgver", "pkgrel", "epoch", "pkgdesc", "url", "install", "
 CHECKSUMS = {"md5": 32, "sha1": 40, "sha224": 56, "sha256": 64, "sha384": 96, "sha512": 128, "b2": 128}
 HARNESS_FILES = ("tools/build.sh", "tools/native.py", "tools/sources.py",
                  "tools/recipe_gate.py", "tools/github_api.py",
-                 "tools/dependency_repo.py", "keys/arch-packages.asc", "keys/n3t.asc")
+                 "tools/dependency_repo.py", "keys/arch-packages.asc", "keys/chaotic-aur.asc")
 
 
 def parse_srcinfo(text):

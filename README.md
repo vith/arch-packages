@@ -54,7 +54,7 @@ Packages and repository databases are signed. If a database/signature download s
 
 For a fixed snapshot, replace `releases/latest/download` with `releases/download/SNAPSHOT_TAG`.
 
-If you previously configured `[arch-packages]` or `[vith-gh]`, rename that section to `[vith-github]` after the new database is published. Keep its server URL and `SigLevel = Required`; the signing key is unchanged. A separate n3t repository is not this GitHub repository.
+If you previously configured `[arch-packages]` or `[vith-gh]`, rename that section to `[vith-github]` after the new database is published. Keep its server URL and `SigLevel = Required`; the signing key is unchanged.
 
 Historical snapshots retain their original database filenames. When selecting one explicitly, use the section matching its database: `[vith-github]` for `vith-github.db`, `[vith-gh]` for `vith-gh.db`, or `[arch-packages]` for `arch-packages.db`.
 
