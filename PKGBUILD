@@ -68,13 +68,16 @@ build() {
   local native_check_dir native_check_status=0
   native_check_dir=$(mktemp -d) || return
   (
-    local extracted_addon version_output
+    local extracted_addon version_output grep_output
     export PI_NATIVES_DIR="$native_check_dir"
     version_output=$(packages/coding-agent/dist/omp-linux-x64 --version) || exit 1
-    [[ $version_output == "omp/$fork_version" ]] || exit 1
-    # --version exits before native initialization; --help exercises extraction.
-    packages/coding-agent/dist/omp-linux-x64 --help >/dev/null || exit 1
-    extracted_addon=$(compgen -G "$native_check_dir/$fork_version/embedded-*/${addon##*/}") || exit 1
+    [[ $version_output == "omp/$fork_version" ]] || { error "omp --version printed: $version_output"; exit 1; }
+    # --help and --version load no addon; the grep command extracts and runs it.
+    grep_output=$(packages/coding-agent/dist/omp-linux-x64 grep -f MIT LICENSE) || { error "omp grep failed"; exit 1; }
+    [[ $grep_output == *LICENSE* ]] || { error "omp grep printed: $grep_output"; exit 1; }
+    extracted_addon=$(compgen -G "$native_check_dir/$fork_version/embedded-*/${addon##*/}") || {
+      error "No extracted addon under $native_check_dir/$fork_version"; find "$native_check_dir" >&2; exit 1;
+    }
     cmp -- "$addon" "$extracted_addon" || exit 1
     bun --eval '
       const assert = require("node:assert/strict");
