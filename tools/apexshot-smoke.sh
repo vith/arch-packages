@@ -41,7 +41,8 @@ desktop=pathlib.Path('/usr/share/applications/io.github.codegoddy.apexshot.deskt
 parser=configparser.ConfigParser(interpolation=None); parser.optionxform=str
 parser.read(desktop)
 entry=parser['Desktop Entry']
-if entry['Type'] != 'Application' or shlex.split(entry['Exec']) != ['/usr/bin/apexshot']:
+# 0.4.0 registers the apexshot: URL scheme, so the launcher may pass one URL (%u).
+if entry['Type'] != 'Application' or shlex.split(entry['Exec']) not in (['/usr/bin/apexshot'], ['/usr/bin/apexshot','%u']):
     raise SystemExit('ApexShot desktop launch target mismatch')
 if entry.get('Terminal','false').lower() != 'false':
     raise SystemExit('ApexShot desktop unexpectedly requires a terminal')
