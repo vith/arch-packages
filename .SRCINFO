@@ -1,0 +1,9 @@
+pkgbase = cosmic-terminal-vith
+	pkgdesc = COSMIC Terminal with a line height setting and optional built-in box drawing
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/pop-os/cosmic-term
+	arch = x86_64
+	license = GPL-3.0-only
+
+pkgname = cosmic-terminal-vith
