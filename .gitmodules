@@ -206,10 +206,6 @@
 	path = recipes/bcompare4
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/bcompare4
-[submodule "recipes/hostapd-mana"]
-	path = recipes/hostapd-mana
-	url = https://github.com/vith/arch-packages.git
-	branch = pkg/hostapd-mana
 [submodule "recipes/wifite-git"]
 	path = recipes/wifite-git
 	url = https://github.com/vith/arch-packages.git
