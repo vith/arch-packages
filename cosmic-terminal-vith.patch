@@ -1,0 +1,1809 @@
+COSMIC Terminal 1.12.0: a line height setting, an optional setting to draw
+box-drawing and block characters in the terminal (drawing code adapted from
+Alacritty, Apache-2.0), and row heights in whole screen pixels.
+
+diff --git a/i18n/en/cosmic_term.ftl b/i18n/en/cosmic_term.ftl
+index 7db8a16..38b35c9 100644
+--- a/i18n/en/cosmic_term.ftl
++++ b/i18n/en/cosmic_term.ftl
+@@ -50,6 +50,10 @@ advanced-font-settings = Advanced font settings
+ default-font = Font
+ default-font-size = Font size
+ default-font-stretch = Font stretch
++default-line-height = Line height
++line-height-standard = Standard (1.4 × font size)
++line-height-font = { $percent }% of the font's line height
++draw-box-drawing = Draw box-drawing characters
+ default-font-weight = Normal font weight
+ default-dim-font-weight = Dim font weight
+ default-bold-font-weight = Bold font weight
+diff --git a/src/box_drawing.rs b/src/box_drawing.rs
+new file mode 100644
+index 0000000..948793f
+--- /dev/null
++++ b/src/box_drawing.rs
+@@ -0,0 +1,1051 @@
++// SPDX-License-Identifier: Apache-2.0
++//
++// Adapted from Alacritty's `alacritty/src/renderer/text/builtin_font.rs`
++// (https://github.com/alacritty/alacritty, commit 966f93a352ae),
++// Copyright Alacritty contributors, licensed under the Apache License 2.0.
++// Changes: drawing is exposed as `rasterize`, which returns a colored RGBA
++// bitmap for one cell; the line width is passed in, so cells that differ in
++// width by a rounded pixel still get the same line width; Powerline symbols
++// are left to the font.
++
++//! Hand-rolled drawing of unicode characters that need to fully cover their character area.
++
++use std::{cmp, mem, ops};
++
++// Colors which are used for filling shade variants.
++const COLOR_FILL_ALPHA_STEP_1: Pixel = Pixel {
++    _r: 192,
++    _g: 192,
++    _b: 192,
++};
++const COLOR_FILL_ALPHA_STEP_2: Pixel = Pixel {
++    _r: 128,
++    _g: 128,
++    _b: 128,
++};
++const COLOR_FILL_ALPHA_STEP_3: Pixel = Pixel {
++    _r: 64,
++    _g: 64,
++    _b: 64,
++};
++
++/// Default color used for filling.
++const COLOR_FILL: Pixel = Pixel {
++    _r: 255,
++    _g: 255,
++    _b: 255,
++};
++
++/// Cell size in screen pixels.
++struct Metrics {
++    average_advance: f32,
++    line_height: f32,
++    descent: f32,
++    stroke_size: usize,
++}
++
++#[derive(Default)]
++struct Delta<T> {
++    x: T,
++    y: T,
++}
++
++enum BitmapBuffer {
++    Rgb(Vec<u8>),
++}
++
++struct RasterizedGlyph {
++    /// Distance from the baseline up to the bitmap's top edge
++    top: i32,
++    height: i32,
++    width: i32,
++    buffer: BitmapBuffer,
++}
++
++/// A character drawn by [`rasterize`], in screen pixels.
++pub struct Bitmap {
++    /// Offset of the bitmap's top edge from the cell's top edge. Diagonals
++    /// extend slightly above and below the cell so they join their neighbors.
++    pub y: i32,
++    pub width: u32,
++    pub height: u32,
++    /// Straight (not premultiplied) RGBA pixels
++    pub rgba: Vec<u8>,
++}
++
++/// Whether [`rasterize`] draws this character: box drawing, block elements
++/// and sextants.
++pub fn is_drawn(character: char) -> bool {
++    matches!(
++        character,
++        '\u{2500}'..='\u{259f}' | '\u{1fb00}'..='\u{1fb3b}' | '\u{1fb82}'..='\u{1fb8b}'
++    )
++}
++
++/// Line width in screen pixels for cells `cell_width` screen pixels wide
++/// before rounding. Cells round to different whole widths at fractional
++/// scales, so the width must come from the unrounded value to keep lines even.
++pub fn stroke_size(cell_width: f32) -> usize {
++    // Use one eight of the cell width, since this is used as a step size for block elements.
++    cmp::max((cell_width / 8.).round() as usize, 1)
++}
++
++/// Draws `character` to fill a cell of `width` by `height` screen pixels in
++/// `color` (straight RGBA), with light lines `stroke_size` pixels wide (see
++/// [`stroke_size`]). Returns `None` for characters [`is_drawn`] rejects.
++pub fn rasterize(
++    character: char,
++    width: u32,
++    height: u32,
++    stroke_size: usize,
++    color: [u8; 4],
++) -> Option<Bitmap> {
++    if !is_drawn(character) {
++        return None;
++    }
++    let metrics = Metrics {
++        average_advance: width as f32,
++        line_height: height as f32,
++        descent: 0.0,
++        stroke_size,
++    };
++    let glyph = box_drawing(character, &metrics, &Delta::default());
++    let BitmapBuffer::Rgb(coverage) = glyph.buffer;
++    let [r, g, b, a] = color;
++    let rgba = coverage
++        .chunks_exact(3)
++        .flat_map(|pixel| [r, g, b, (u16::from(pixel[0]) * u16::from(a) / 255) as u8])
++        .collect();
++    Some(Bitmap {
++        // The baseline is at the cell's bottom edge (descent 0).
++        y: height as i32 - glyph.top,
++        width: glyph.width as u32,
++        height: glyph.height as u32,
++        rgba,
++    })
++}
++
++fn box_drawing(character: char, metrics: &Metrics, offset: &Delta<i8>) -> RasterizedGlyph {
++    // Ensure that width and height is at least one.
++    let height = (metrics.line_height as i32 + offset.y as i32).max(1) as usize;
++    let width = (metrics.average_advance as i32 + offset.x as i32).max(1) as usize;
++    let stroke_size = metrics.stroke_size;
++    let heavy_stroke_size = stroke_size * 2;
++
++    // Certain symbols require larger canvas than the cell itself, since for proper contiguous
++    // lines they require drawing on neighbour cells. So treat them specially early on and handle
++    // 'normal' characters later.
++    let mut canvas = match character {
++        // Diagonals: '╱', '╲', '╳'.
++        '\u{2571}'..='\u{2573}' => {
++            // Last coordinates.
++            let x_end = width as f32;
++            let mut y_end = height as f32;
++
++            let top = height as i32 + metrics.descent as i32 + stroke_size as i32;
++            let height = height + 2 * stroke_size;
++            let mut canvas = Canvas::new(width, height + 2 * stroke_size);
++
++            // The offset that we should take into account when drawing, since we've enlarged
++            // buffer vertically by twice of that amount.
++            let y_offset = stroke_size as f32;
++            y_end += y_offset;
++
++            let k = y_end / x_end;
++            let f_x = |x: f32, h: f32| -> f32 { -k * x + h + y_offset };
++            let g_x = |x: f32, h: f32| -> f32 { k * x + h + y_offset };
++
++            let from_x = 0.;
++            let to_x = x_end + 1.;
++            for stroke_size in 0..2 * stroke_size {
++                let stroke_size = stroke_size as f32 / 2.;
++                if character == '\u{2571}' || character == '\u{2573}' {
++                    let h = y_end - stroke_size;
++                    let from_y = f_x(from_x, h);
++                    let to_y = f_x(to_x, h);
++                    canvas.draw_line(from_x, from_y, to_x, to_y);
++                }
++                if character == '\u{2572}' || character == '\u{2573}' {
++                    let from_y = g_x(from_x, stroke_size);
++                    let to_y = g_x(to_x, stroke_size);
++                    canvas.draw_line(from_x, from_y, to_x, to_y);
++                }
++            }
++
++            let buffer = BitmapBuffer::Rgb(canvas.into_raw());
++            return RasterizedGlyph {
++                top,
++                height: height as i32,
++                width: width as i32,
++                buffer,
++            };
++        }
++        _ => Canvas::new(width, height),
++    };
++
++    match character {
++        // Horizontal dashes: '┄', '┅', '┈', '┉', '╌', '╍'.
++        '\u{2504}' | '\u{2505}' | '\u{2508}' | '\u{2509}' | '\u{254c}' | '\u{254d}' => {
++            let (num_gaps, stroke_size) = match character {
++                '\u{2504}' => (2, stroke_size),
++                '\u{2505}' => (2, heavy_stroke_size),
++                '\u{2508}' => (3, stroke_size),
++                '\u{2509}' => (3, heavy_stroke_size),
++                '\u{254c}' => (1, stroke_size),
++                '\u{254d}' => (1, heavy_stroke_size),
++                _ => unreachable!(),
++            };
++
++            let dash_gap_len = cmp::max(width / 8, 1);
++            let dash_len = cmp::max(
++                width.saturating_sub(dash_gap_len * num_gaps) / (num_gaps + 1),
++                1,
++            );
++            let y = canvas.y_center();
++            for gap in 0..=num_gaps {
++                let x = cmp::min(gap * (dash_len + dash_gap_len), width);
++                canvas.draw_h_line(x as f32, y, dash_len as f32, stroke_size);
++            }
++        }
++        // Vertical dashes: '┆', '┇', '┊', '┋', '╎', '╏'.
++        '\u{2506}' | '\u{2507}' | '\u{250a}' | '\u{250b}' | '\u{254e}' | '\u{254f}' => {
++            let (num_gaps, stroke_size) = match character {
++                '\u{2506}' => (2, stroke_size),
++                '\u{2507}' => (2, heavy_stroke_size),
++                '\u{250a}' => (3, stroke_size),
++                '\u{250b}' => (3, heavy_stroke_size),
++                '\u{254e}' => (1, stroke_size),
++                '\u{254f}' => (1, heavy_stroke_size),
++                _ => unreachable!(),
++            };
++
++            let dash_gap_len = cmp::max(height / 8, 1);
++            let dash_len = cmp::max(
++                height.saturating_sub(dash_gap_len * num_gaps) / (num_gaps + 1),
++                1,
++            );
++            let x = canvas.x_center();
++            for gap in 0..=num_gaps {
++                let y = cmp::min(gap * (dash_len + dash_gap_len), height);
++                canvas.draw_v_line(x, y as f32, dash_len as f32, stroke_size);
++            }
++        }
++        // Horizontal lines: '─', '━', '╴', '╶', '╸', '╺'.
++        // Vertical lines: '│', '┃', '╵', '╷', '╹', '╻'.
++        // Light and heavy line box components:
++        // '┌','┍','┎','┏','┐','┑','┒','┓','└','┕','┖','┗','┘','┙','┚','┛',├','┝','┞','┟','┠','┡',
++        // '┢','┣','┤','┥','┦','┧','┨','┩','┪','┫','┬','┭','┮','┯','┰','┱','┲','┳','┴','┵','┶','┷',
++        // '┸','┹','┺','┻','┼','┽','┾','┿','╀','╁','╂','╃','╄','╅','╆','╇','╈','╉','╊','╋'.
++        // Mixed light and heavy lines: '╼', '╽', '╾', '╿'.
++        '\u{2500}'..='\u{2503}' | '\u{250c}'..='\u{254b}' | '\u{2574}'..='\u{257f}' => {
++            // Left horizontal line.
++            let stroke_size_h1 = match character {
++                '\u{2500}' | '\u{2510}' | '\u{2512}' | '\u{2518}' | '\u{251a}' | '\u{2524}'
++                | '\u{2526}' | '\u{2527}' | '\u{2528}' | '\u{252c}' | '\u{252e}' | '\u{2530}'
++                | '\u{2532}' | '\u{2534}' | '\u{2536}' | '\u{2538}' | '\u{253a}' | '\u{253c}'
++                | '\u{253e}' | '\u{2540}' | '\u{2541}' | '\u{2542}' | '\u{2544}' | '\u{2546}'
++                | '\u{254a}' | '\u{2574}' | '\u{257c}' => stroke_size,
++                '\u{2501}' | '\u{2511}' | '\u{2513}' | '\u{2519}' | '\u{251b}' | '\u{2525}'
++                | '\u{2529}' | '\u{252a}' | '\u{252b}' | '\u{252d}' | '\u{252f}' | '\u{2531}'
++                | '\u{2533}' | '\u{2535}' | '\u{2537}' | '\u{2539}' | '\u{253b}' | '\u{253d}'
++                | '\u{253f}' | '\u{2543}' | '\u{2545}' | '\u{2547}' | '\u{2548}' | '\u{2549}'
++                | '\u{254b}' | '\u{2578}' | '\u{257e}' => heavy_stroke_size,
++                _ => 0,
++            };
++            // Right horizontal line.
++            let stroke_size_h2 = match character {
++                '\u{2500}' | '\u{250c}' | '\u{250e}' | '\u{2514}' | '\u{2516}' | '\u{251c}'
++                | '\u{251e}' | '\u{251f}' | '\u{2520}' | '\u{252c}' | '\u{252d}' | '\u{2530}'
++                | '\u{2531}' | '\u{2534}' | '\u{2535}' | '\u{2538}' | '\u{2539}' | '\u{253c}'
++                | '\u{253d}' | '\u{2540}' | '\u{2541}' | '\u{2542}' | '\u{2543}' | '\u{2545}'
++                | '\u{2549}' | '\u{2576}' | '\u{257e}' => stroke_size,
++                '\u{2501}' | '\u{250d}' | '\u{250f}' | '\u{2515}' | '\u{2517}' | '\u{251d}'
++                | '\u{2521}' | '\u{2522}' | '\u{2523}' | '\u{252e}' | '\u{252f}' | '\u{2532}'
++                | '\u{2533}' | '\u{2536}' | '\u{2537}' | '\u{253a}' | '\u{253b}' | '\u{253e}'
++                | '\u{253f}' | '\u{2544}' | '\u{2546}' | '\u{2547}' | '\u{2548}' | '\u{254a}'
++                | '\u{254b}' | '\u{257a}' | '\u{257c}' => heavy_stroke_size,
++                _ => 0,
++            };
++            // Top vertical line.
++            let stroke_size_v1 = match character {
++                '\u{2502}' | '\u{2514}' | '\u{2515}' | '\u{2518}' | '\u{2519}' | '\u{251c}'
++                | '\u{251d}' | '\u{251f}' | '\u{2522}' | '\u{2524}' | '\u{2525}' | '\u{2527}'
++                | '\u{252a}' | '\u{2534}' | '\u{2535}' | '\u{2536}' | '\u{2537}' | '\u{253c}'
++                | '\u{253d}' | '\u{253e}' | '\u{253f}' | '\u{2541}' | '\u{2545}' | '\u{2546}'
++                | '\u{2548}' | '\u{2575}' | '\u{257d}' => stroke_size,
++                '\u{2503}' | '\u{2516}' | '\u{2517}' | '\u{251a}' | '\u{251b}' | '\u{251e}'
++                | '\u{2520}' | '\u{2521}' | '\u{2523}' | '\u{2526}' | '\u{2528}' | '\u{2529}'
++                | '\u{252b}' | '\u{2538}' | '\u{2539}' | '\u{253a}' | '\u{253b}' | '\u{2540}'
++                | '\u{2542}' | '\u{2543}' | '\u{2544}' | '\u{2547}' | '\u{2549}' | '\u{254a}'
++                | '\u{254b}' | '\u{2579}' | '\u{257f}' => heavy_stroke_size,
++                _ => 0,
++            };
++            // Bottom vertical line.
++            let stroke_size_v2 = match character {
++                '\u{2502}' | '\u{250c}' | '\u{250d}' | '\u{2510}' | '\u{2511}' | '\u{251c}'
++                | '\u{251d}' | '\u{251e}' | '\u{2521}' | '\u{2524}' | '\u{2525}' | '\u{2526}'
++                | '\u{2529}' | '\u{252c}' | '\u{252d}' | '\u{252e}' | '\u{252f}' | '\u{253c}'
++                | '\u{253d}' | '\u{253e}' | '\u{253f}' | '\u{2540}' | '\u{2543}' | '\u{2544}'
++                | '\u{2547}' | '\u{2577}' | '\u{257f}' => stroke_size,
++                '\u{2503}' | '\u{250e}' | '\u{250f}' | '\u{2512}' | '\u{2513}' | '\u{251f}'
++                | '\u{2520}' | '\u{2522}' | '\u{2523}' | '\u{2527}' | '\u{2528}' | '\u{252a}'
++                | '\u{252b}' | '\u{2530}' | '\u{2531}' | '\u{2532}' | '\u{2533}' | '\u{2541}'
++                | '\u{2542}' | '\u{2545}' | '\u{2546}' | '\u{2548}' | '\u{2549}' | '\u{254a}'
++                | '\u{254b}' | '\u{257b}' | '\u{257d}' => heavy_stroke_size,
++                _ => 0,
++            };
++
++            let x_v = canvas.x_center();
++            let y_h = canvas.y_center();
++
++            let v_line_bounds_top = canvas.v_line_bounds(x_v, stroke_size_v1);
++            let v_line_bounds_bot = canvas.v_line_bounds(x_v, stroke_size_v2);
++            let h_line_bounds_left = canvas.h_line_bounds(y_h, stroke_size_h1);
++            let h_line_bounds_right = canvas.h_line_bounds(y_h, stroke_size_h2);
++
++            let size_h1 = cmp::max(v_line_bounds_top.1 as i32, v_line_bounds_bot.1 as i32) as f32;
++            let x_h = cmp::min(v_line_bounds_top.0 as i32, v_line_bounds_bot.0 as i32) as f32;
++            let size_h2 = width as f32 - x_h;
++
++            let size_v1 =
++                cmp::max(h_line_bounds_left.1 as i32, h_line_bounds_right.1 as i32) as f32;
++            let y_v = cmp::min(h_line_bounds_left.0 as i32, h_line_bounds_right.0 as i32) as f32;
++            let size_v2 = height as f32 - y_v;
++
++            // Left horizontal line.
++            canvas.draw_h_line(0., y_h, size_h1, stroke_size_h1);
++            // Right horizontal line.
++            canvas.draw_h_line(x_h, y_h, size_h2, stroke_size_h2);
++            // Top vertical line.
++            canvas.draw_v_line(x_v, 0., size_v1, stroke_size_v1);
++            // Bottom vertical line.
++            canvas.draw_v_line(x_v, y_v, size_v2, stroke_size_v2);
++        }
++        // Light and double line box components:
++        // '═','║','╒','╓','╔','╕','╖','╗','╘','╙','╚','╛','╜','╝','╞','╟','╠','╡','╢','╣','╤','╥',
++        // '╦','╧','╨','╩','╪','╫','╬'.
++        '\u{2550}'..='\u{256c}' => {
++            let v_lines = match character {
++                '\u{2552}' | '\u{2555}' | '\u{2558}' | '\u{255b}' | '\u{255e}' | '\u{2561}'
++                | '\u{2564}' | '\u{2567}' | '\u{256a}' => (canvas.x_center(), canvas.x_center()),
++                _ => {
++                    let v_line_bounds = canvas.v_line_bounds(canvas.x_center(), stroke_size);
++                    let left_line = cmp::max(v_line_bounds.0 as i32 - 1, 0) as f32;
++                    let right_line = cmp::min(v_line_bounds.1 as i32 + 1, width as i32) as f32;
++
++                    (left_line, right_line)
++                }
++            };
++            let h_lines = match character {
++                '\u{2553}' | '\u{2556}' | '\u{2559}' | '\u{255c}' | '\u{255f}' | '\u{2562}'
++                | '\u{2565}' | '\u{2568}' | '\u{256b}' => (canvas.y_center(), canvas.y_center()),
++                _ => {
++                    let h_line_bounds = canvas.h_line_bounds(canvas.y_center(), stroke_size);
++                    let top_line = cmp::max(h_line_bounds.0 as i32 - 1, 0) as f32;
++                    let bottom_line = cmp::min(h_line_bounds.1 as i32 + 1, height as i32) as f32;
++
++                    (top_line, bottom_line)
++                }
++            };
++
++            // Get bounds for each double line we could have.
++            let v_left_bounds = canvas.v_line_bounds(v_lines.0, stroke_size);
++            let v_right_bounds = canvas.v_line_bounds(v_lines.1, stroke_size);
++            let h_top_bounds = canvas.h_line_bounds(h_lines.0, stroke_size);
++            let h_bot_bounds = canvas.h_line_bounds(h_lines.1, stroke_size);
++
++            let height = height as f32;
++            let width = width as f32;
++
++            // Left horizontal part.
++            let (top_left_size, bot_left_size) = match character {
++                '\u{2550}' | '\u{256b}' => (canvas.x_center(), canvas.x_center()),
++                '\u{2555}'..='\u{2557}' => (v_right_bounds.1, v_left_bounds.1),
++                '\u{255b}'..='\u{255d}' => (v_left_bounds.1, v_right_bounds.1),
++                '\u{2561}'..='\u{2563}' | '\u{256a}' | '\u{256c}' => {
++                    (v_left_bounds.1, v_left_bounds.1)
++                }
++                '\u{2564}'..='\u{2568}' => (canvas.x_center(), v_left_bounds.1),
++                '\u{2569}'..='\u{2569}' => (v_left_bounds.1, canvas.x_center()),
++                _ => (0., 0.),
++            };
++
++            // Right horizontal part.
++            let (top_right_x, bot_right_x, right_size) = match character {
++                '\u{2550}' | '\u{2565}' | '\u{256b}' => {
++                    (canvas.x_center(), canvas.x_center(), width)
++                }
++                '\u{2552}'..='\u{2554}' | '\u{2568}' => (v_left_bounds.0, v_right_bounds.0, width),
++                '\u{2558}'..='\u{255a}' => (v_right_bounds.0, v_left_bounds.0, width),
++                '\u{255e}'..='\u{2560}' | '\u{256a}' | '\u{256c}' => {
++                    (v_right_bounds.0, v_right_bounds.0, width)
++                }
++                '\u{2564}' | '\u{2566}' => (canvas.x_center(), v_right_bounds.0, width),
++                '\u{2567}' | '\u{2569}' => (v_right_bounds.0, canvas.x_center(), width),
++                _ => (0., 0., 0.),
++            };
++
++            // Top vertical part.
++            let (left_top_size, right_top_size) = match character {
++                '\u{2551}' | '\u{256a}' => (canvas.y_center(), canvas.y_center()),
++                '\u{2558}'..='\u{255c}' | '\u{2568}' => (h_bot_bounds.1, h_top_bounds.1),
++                '\u{255d}' => (h_top_bounds.1, h_bot_bounds.1),
++                '\u{255e}'..='\u{2560}' => (canvas.y_center(), h_top_bounds.1),
++                '\u{2561}'..='\u{2563}' => (h_top_bounds.1, canvas.y_center()),
++                '\u{2567}' | '\u{2569}' | '\u{256b}' | '\u{256c}' => {
++                    (h_top_bounds.1, h_top_bounds.1)
++                }
++                _ => (0., 0.),
++            };
++
++            // Bottom vertical part.
++            let (left_bot_y, right_bot_y, bottom_size) = match character {
++                '\u{2551}' | '\u{256a}' => (canvas.y_center(), canvas.y_center(), height),
++                '\u{2552}'..='\u{2554}' => (h_top_bounds.0, h_bot_bounds.0, height),
++                '\u{2555}'..='\u{2557}' => (h_bot_bounds.0, h_top_bounds.0, height),
++                '\u{255e}'..='\u{2560}' => (canvas.y_center(), h_bot_bounds.0, height),
++                '\u{2561}'..='\u{2563}' => (h_bot_bounds.0, canvas.y_center(), height),
++                '\u{2564}'..='\u{2566}' | '\u{256b}' | '\u{256c}' => {
++                    (h_bot_bounds.0, h_bot_bounds.0, height)
++                }
++                _ => (0., 0., 0.),
++            };
++
++            // Left horizontal line.
++            canvas.draw_h_line(0., h_lines.0, top_left_size, stroke_size);
++            canvas.draw_h_line(0., h_lines.1, bot_left_size, stroke_size);
++
++            // Right horizontal line.
++            canvas.draw_h_line(top_right_x, h_lines.0, right_size, stroke_size);
++            canvas.draw_h_line(bot_right_x, h_lines.1, right_size, stroke_size);
++
++            // Top vertical line.
++            canvas.draw_v_line(v_lines.0, 0., left_top_size, stroke_size);
++            canvas.draw_v_line(v_lines.1, 0., right_top_size, stroke_size);
++
++            // Bottom vertical line.
++            canvas.draw_v_line(v_lines.0, left_bot_y, bottom_size, stroke_size);
++            canvas.draw_v_line(v_lines.1, right_bot_y, bottom_size, stroke_size);
++        }
++        // Arcs: '╭', '╮', '╯', '╰'.
++        '\u{256d}' | '\u{256e}' | '\u{256f}' | '\u{2570}' => {
++            canvas.draw_rounded_corner(stroke_size);
++
++            // Mirror `X` axis.
++            if character == '\u{256d}' || character == '\u{2570}' {
++                let center = canvas.x_center() as usize;
++
++                let extra_offset = usize::from(stroke_size % 2 != width % 2);
++
++                let buffer = canvas.buffer_mut();
++                for y in 1..height {
++                    let left = (y - 1) * width;
++                    let right = y * width - 1;
++                    if extra_offset != 0 {
++                        buffer[right] = buffer[left];
++                    }
++                    for offset in 0..center {
++                        buffer.swap(left + offset, right - offset - extra_offset);
++                    }
++                }
++            }
++            // Mirror `Y` axis.
++            if character == '\u{256d}' || character == '\u{256e}' {
++                let center = canvas.y_center() as usize;
++
++                let extra_offset = usize::from(stroke_size % 2 != height % 2);
++
++                let buffer = canvas.buffer_mut();
++                if extra_offset != 0 {
++                    let bottom_row = (height - 1) * width;
++                    for index in 0..width {
++                        buffer[bottom_row + index] = buffer[index];
++                    }
++                }
++                for offset in 1..=center {
++                    let top_row = (offset - 1) * width;
++                    let bottom_row = (height - offset - extra_offset) * width;
++                    for index in 0..width {
++                        buffer.swap(top_row + index, bottom_row + index);
++                    }
++                }
++            }
++        }
++        // Parts of full block: '▀', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '▔', '▉', '▊', '▋', '▌',
++        // '▍', '▎', '▏', '▐', '▕', '🮂', '🮃', '🮄', '🮅', '🮆', '🮇', '🮈', '🮉', '🮊', '🮋'.
++        '\u{2580}'..='\u{2587}'
++        | '\u{2589}'..='\u{2590}'
++        | '\u{2594}'
++        | '\u{2595}'
++        | '\u{1fb82}'..='\u{1fb8b}' => {
++            let width = width as f32;
++            let height = height as f32;
++            let mut rect_width = match character {
++                '\u{2589}' | '\u{1fb8b}' => width * 7. / 8.,
++                '\u{258a}' | '\u{1fb8a}' => width * 6. / 8.,
++                '\u{258b}' | '\u{1fb89}' => width * 5. / 8.,
++                '\u{258c}' => width * 4. / 8.,
++                '\u{258d}' | '\u{1fb88}' => width * 3. / 8.,
++                '\u{258e}' | '\u{1fb87}' => width * 2. / 8.,
++                '\u{258f}' => width * 1. / 8.,
++                '\u{2590}' => width * 4. / 8.,
++                '\u{2595}' => width * 1. / 8.,
++                _ => width,
++            };
++
++            let (mut rect_height, mut y) = match character {
++                '\u{2580}' => (height * 4. / 8., height * 8. / 8.),
++                '\u{2581}' => (height * 1. / 8., height * 1. / 8.),
++                '\u{2582}' => (height * 2. / 8., height * 2. / 8.),
++                '\u{2583}' => (height * 3. / 8., height * 3. / 8.),
++                '\u{2584}' => (height * 4. / 8., height * 4. / 8.),
++                '\u{2585}' => (height * 5. / 8., height * 5. / 8.),
++                '\u{2586}' => (height * 6. / 8., height * 6. / 8.),
++                '\u{2587}' => (height * 7. / 8., height * 7. / 8.),
++                '\u{2594}' => (height * 1. / 8., height * 8. / 8.),
++                '\u{1fb82}' => (height * 2. / 8., height * 8. / 8.),
++                '\u{1fb83}' => (height * 3. / 8., height * 8. / 8.),
++                '\u{1fb84}' => (height * 5. / 8., height * 8. / 8.),
++                '\u{1fb85}' => (height * 6. / 8., height * 8. / 8.),
++                '\u{1fb86}' => (height * 7. / 8., height * 8. / 8.),
++                _ => (height, height),
++            };
++
++            // Fix `y` coordinates.
++            y = (height - y).round();
++
++            // Ensure that resulted glyph will be visible and also round sizes instead of straight
++            // flooring them.
++            rect_width = rect_width.round().max(1.);
++            rect_height = rect_height.round().max(1.);
++
++            let x = match character {
++                '\u{2590}' => canvas.x_center(),
++                '\u{2595}' | '\u{1fb87}'..='\u{1fb8b}' => width - rect_width,
++                _ => 0.,
++            };
++
++            canvas.draw_rect(x, y, rect_width, rect_height, COLOR_FILL);
++        }
++        // Shades: '░', '▒', '▓', '█'.
++        '\u{2588}' | '\u{2591}' | '\u{2592}' | '\u{2593}' => {
++            let color = match character {
++                '\u{2588}' => COLOR_FILL,
++                '\u{2591}' => COLOR_FILL_ALPHA_STEP_3,
++                '\u{2592}' => COLOR_FILL_ALPHA_STEP_2,
++                '\u{2593}' => COLOR_FILL_ALPHA_STEP_1,
++                _ => unreachable!(),
++            };
++            canvas.fill(color);
++        }
++        // Quadrants: '▖', '▗', '▘', '▙', '▚', '▛', '▜', '▝', '▞', '▟'.
++        '\u{2596}'..='\u{259F}' => {
++            let x_center = canvas.x_center().round().max(1.);
++            let y_center = canvas.y_center().round().max(1.);
++
++            let (w_second, h_second) = match character {
++                '\u{2598}' | '\u{2599}' | '\u{259a}' | '\u{259b}' | '\u{259c}' => {
++                    (x_center, y_center)
++                }
++                _ => (0., 0.),
++            };
++            let (w_first, h_first) = match character {
++                '\u{259b}' | '\u{259c}' | '\u{259d}' | '\u{259e}' | '\u{259f}' => {
++                    (x_center, y_center)
++                }
++                _ => (0., 0.),
++            };
++            let (w_third, h_third) = match character {
++                '\u{2596}' | '\u{2599}' | '\u{259b}' | '\u{259e}' | '\u{259f}' => {
++                    (x_center, y_center)
++                }
++                _ => (0., 0.),
++            };
++            let (w_fourth, h_fourth) = match character {
++                '\u{2597}' | '\u{2599}' | '\u{259a}' | '\u{259c}' | '\u{259f}' => {
++                    (x_center, y_center)
++                }
++                _ => (0., 0.),
++            };
++
++            // Second quadrant.
++            canvas.draw_rect(0., 0., w_second, h_second, COLOR_FILL);
++            // First quadrant.
++            canvas.draw_rect(x_center, 0., w_first, h_first, COLOR_FILL);
++            // Third quadrant.
++            canvas.draw_rect(0., y_center, w_third, h_third, COLOR_FILL);
++            // Fourth quadrant.
++            canvas.draw_rect(x_center, y_center, w_fourth, h_fourth, COLOR_FILL);
++        }
++        // Sextants: '🬀', '🬁', '🬂', '🬃', '🬄', '🬅', '🬆', '🬇', '🬈', '🬉', '🬊', '🬋', '🬌', '🬍', '🬎',
++        // '🬏', '🬐', '🬑', '🬒', '🬓', '🬔', '🬕', '🬖', '🬗', '🬘', '🬙', '🬚', '🬛', '🬜', '🬝', '🬞', '🬟',
++        // '🬠', '🬡', '🬢', '🬣', '🬤', '🬥', '🬦', '🬧', '🬨', '🬩', '🬪', '🬫', '🬬', '🬭', '🬮', '🬯', '🬰',
++        // '🬱', '🬲', '🬳', '🬴', '🬵', '🬶', '🬷', '🬸', '🬹', '🬺', '🬻'.
++        '\u{1fb00}'..='\u{1fb3b}' => {
++            let x_center = canvas.x_center().round().max(1.);
++            let y_third = (height as f32 / 3.).round().max(1.);
++            let y_last_third = height as f32 - 2. * y_third;
++
++            let (w_top_left, h_top_left) = match character {
++                '\u{1fb00}' | '\u{1fb02}' | '\u{1fb04}' | '\u{1fb06}' | '\u{1fb08}'
++                | '\u{1fb0a}' | '\u{1fb0c}' | '\u{1fb0e}' | '\u{1fb10}' | '\u{1fb12}'
++                | '\u{1fb15}' | '\u{1fb17}' | '\u{1fb19}' | '\u{1fb1b}' | '\u{1fb1d}'
++                | '\u{1fb1f}' | '\u{1fb21}' | '\u{1fb23}' | '\u{1fb25}' | '\u{1fb27}'
++                | '\u{1fb28}' | '\u{1fb2a}' | '\u{1fb2c}' | '\u{1fb2e}' | '\u{1fb30}'
++                | '\u{1fb32}' | '\u{1fb34}' | '\u{1fb36}' | '\u{1fb38}' | '\u{1fb3a}' => {
++                    (x_center, y_third)
++                }
++                _ => (0., 0.),
++            };
++            let (w_top_right, h_top_right) = match character {
++                '\u{1fb01}' | '\u{1fb02}' | '\u{1fb05}' | '\u{1fb06}' | '\u{1fb09}'
++                | '\u{1fb0a}' | '\u{1fb0d}' | '\u{1fb0e}' | '\u{1fb11}' | '\u{1fb12}'
++                | '\u{1fb14}' | '\u{1fb15}' | '\u{1fb18}' | '\u{1fb19}' | '\u{1fb1c}'
++                | '\u{1fb1d}' | '\u{1fb20}' | '\u{1fb21}' | '\u{1fb24}' | '\u{1fb25}'
++                | '\u{1fb28}' | '\u{1fb2b}' | '\u{1fb2c}' | '\u{1fb2f}' | '\u{1fb30}'
++                | '\u{1fb33}' | '\u{1fb34}' | '\u{1fb37}' | '\u{1fb38}' | '\u{1fb3b}' => {
++                    (x_center, y_third)
++                }
++                _ => (0., 0.),
++            };
++            let (w_mid_left, h_mid_left) = match character {
++                '\u{1fb03}' | '\u{1fb04}' | '\u{1fb05}' | '\u{1fb06}' | '\u{1fb0b}'
++                | '\u{1fb0c}' | '\u{1fb0d}' | '\u{1fb0e}' | '\u{1fb13}' | '\u{1fb14}'
++                | '\u{1fb15}' | '\u{1fb1a}' | '\u{1fb1b}' | '\u{1fb1c}' | '\u{1fb1d}'
++                | '\u{1fb22}' | '\u{1fb23}' | '\u{1fb24}' | '\u{1fb25}' | '\u{1fb29}'
++                | '\u{1fb2a}' | '\u{1fb2b}' | '\u{1fb2c}' | '\u{1fb31}' | '\u{1fb32}'
++                | '\u{1fb33}' | '\u{1fb34}' | '\u{1fb39}' | '\u{1fb3a}' | '\u{1fb3b}' => {
++                    (x_center, y_third)
++                }
++                _ => (0., 0.),
++            };
++            let (w_mid_right, h_mid_right) = match character {
++                '\u{1fb07}' | '\u{1fb08}' | '\u{1fb09}' | '\u{1fb0a}' | '\u{1fb0b}'
++                | '\u{1fb0c}' | '\u{1fb0d}' | '\u{1fb0e}' | '\u{1fb16}' | '\u{1fb17}'
++                | '\u{1fb18}' | '\u{1fb19}' | '\u{1fb1a}' | '\u{1fb1b}' | '\u{1fb1c}'
++                | '\u{1fb1d}' | '\u{1fb26}' | '\u{1fb27}' | '\u{1fb28}' | '\u{1fb29}'
++                | '\u{1fb2a}' | '\u{1fb2b}' | '\u{1fb2c}' | '\u{1fb35}' | '\u{1fb36}'
++                | '\u{1fb37}' | '\u{1fb38}' | '\u{1fb39}' | '\u{1fb3a}' | '\u{1fb3b}' => {
++                    (x_center, y_third)
++                }
++                _ => (0., 0.),
++            };
++            let (w_bottom_left, h_bottom_left) = match character {
++                '\u{1fb0f}' | '\u{1fb10}' | '\u{1fb11}' | '\u{1fb12}' | '\u{1fb13}'
++                | '\u{1fb14}' | '\u{1fb15}' | '\u{1fb16}' | '\u{1fb17}' | '\u{1fb18}'
++                | '\u{1fb19}' | '\u{1fb1a}' | '\u{1fb1b}' | '\u{1fb1c}' | '\u{1fb1d}'
++                | '\u{1fb2d}' | '\u{1fb2e}' | '\u{1fb2f}' | '\u{1fb30}' | '\u{1fb31}'
++                | '\u{1fb32}' | '\u{1fb33}' | '\u{1fb34}' | '\u{1fb35}' | '\u{1fb36}'
++                | '\u{1fb37}' | '\u{1fb38}' | '\u{1fb39}' | '\u{1fb3a}' | '\u{1fb3b}' => {
++                    (x_center, y_last_third)
++                }
++                _ => (0., 0.),
++            };
++            let (w_bottom_right, h_bottom_right) = match character {
++                '\u{1fb1e}' | '\u{1fb1f}' | '\u{1fb20}' | '\u{1fb21}' | '\u{1fb22}'
++                | '\u{1fb23}' | '\u{1fb24}' | '\u{1fb25}' | '\u{1fb26}' | '\u{1fb27}'
++                | '\u{1fb28}' | '\u{1fb29}' | '\u{1fb2a}' | '\u{1fb2b}' | '\u{1fb2c}'
++                | '\u{1fb2d}' | '\u{1fb2e}' | '\u{1fb2f}' | '\u{1fb30}' | '\u{1fb31}'
++                | '\u{1fb32}' | '\u{1fb33}' | '\u{1fb34}' | '\u{1fb35}' | '\u{1fb36}'
++                | '\u{1fb37}' | '\u{1fb38}' | '\u{1fb39}' | '\u{1fb3a}' | '\u{1fb3b}' => {
++                    (x_center, y_last_third)
++                }
++                _ => (0., 0.),
++            };
++
++            canvas.draw_rect(0., 0., w_top_left, h_top_left, COLOR_FILL);
++            canvas.draw_rect(x_center, 0., w_top_right, h_top_right, COLOR_FILL);
++            canvas.draw_rect(0., y_third, w_mid_left, h_mid_left, COLOR_FILL);
++            canvas.draw_rect(x_center, y_third, w_mid_right, h_mid_right, COLOR_FILL);
++            canvas.draw_rect(0., y_third * 2., w_bottom_left, h_bottom_left, COLOR_FILL);
++            canvas.draw_rect(
++                x_center,
++                y_third * 2.,
++                w_bottom_right,
++                h_bottom_right,
++                COLOR_FILL,
++            );
++        }
++        _ => unreachable!(),
++    }
++
++    let top = height as i32 + metrics.descent as i32;
++    let buffer = BitmapBuffer::Rgb(canvas.into_raw());
++    RasterizedGlyph {
++        top,
++        height: height as i32,
++        width: width as i32,
++        buffer,
++    }
++}
++
++#[repr(C, packed)]
++#[derive(Clone, Copy, Debug, Default)]
++struct Pixel {
++    _r: u8,
++    _g: u8,
++    _b: u8,
++}
++
++impl Pixel {
++    fn gray(color: u8) -> Self {
++        Self {
++            _r: color,
++            _g: color,
++            _b: color,
++        }
++    }
++}
++
++impl ops::Add for Pixel {
++    type Output = Pixel;
++
++    fn add(self, rhs: Pixel) -> Self::Output {
++        let _r = self._r.saturating_add(rhs._r);
++        let _g = self._g.saturating_add(rhs._g);
++        let _b = self._b.saturating_add(rhs._b);
++        Pixel { _r, _g, _b }
++    }
++}
++
++impl ops::Div<u8> for Pixel {
++    type Output = Pixel;
++
++    fn div(self, rhs: u8) -> Self::Output {
++        let _r = self._r / rhs;
++        let _g = self._g / rhs;
++        let _b = self._b / rhs;
++        Pixel { _r, _g, _b }
++    }
++}
++
++/// Canvas which is used for simple line drawing operations.
++///
++/// The coordinate system is the following:
++///
++///  0             x
++///  --------------→
++///  |
++///  |
++///  |
++///  |
++///  |
++///  |
++/// y↓
++struct Canvas {
++    /// Canvas width.
++    width: usize,
++
++    /// Canvas height.
++    height: usize,
++
++    /// Canvas buffer we draw on.
++    buffer: Vec<Pixel>,
++}
++
++impl Canvas {
++    /// Builds new `Canvas` for line drawing with the given `width` and `height` with default color.
++    fn new(width: usize, height: usize) -> Self {
++        let buffer = vec![Pixel::default(); width * height];
++        Self {
++            width,
++            height,
++            buffer,
++        }
++    }
++
++    /// Vertical center of the `Canvas`.
++    fn y_center(&self) -> f32 {
++        self.height as f32 / 2.
++    }
++
++    /// Horizontal center of the `Canvas`.
++    fn x_center(&self) -> f32 {
++        self.width as f32 / 2.
++    }
++
++    /// Canvas underlying buffer for direct manipulation
++    fn buffer_mut(&mut self) -> &mut [Pixel] {
++        &mut self.buffer
++    }
++
++    /// Gives bounds for horizontal straight line on `y` with `stroke_size`.
++    fn h_line_bounds(&self, y: f32, stroke_size: usize) -> (f32, f32) {
++        let start_y = cmp::max((y - stroke_size as f32 / 2.) as i32, 0) as f32;
++        let end_y = cmp::min((y + stroke_size as f32 / 2.) as i32, self.height as i32) as f32;
++
++        (start_y, end_y)
++    }
++
++    /// Gives bounds for vertical straight line on `y` with `stroke_size`.
++    fn v_line_bounds(&self, x: f32, stroke_size: usize) -> (f32, f32) {
++        let start_x = cmp::max((x - stroke_size as f32 / 2.) as i32, 0) as f32;
++        let end_x = cmp::min((x + stroke_size as f32 / 2.) as i32, self.width as i32) as f32;
++
++        (start_x, end_x)
++    }
++
++    /// Draws a horizontal straight line from (`x`, `y`) of `size` with the given `stroke_size`.
++    fn draw_h_line(&mut self, x: f32, y: f32, size: f32, stroke_size: usize) {
++        let (start_y, end_y) = self.h_line_bounds(y, stroke_size);
++        self.draw_rect(x, start_y, size, end_y - start_y, COLOR_FILL);
++    }
++
++    /// Draws a vertical straight line from (`x`, `y`) of `size` with the given `stroke_size`.
++    fn draw_v_line(&mut self, x: f32, y: f32, size: f32, stroke_size: usize) {
++        let (start_x, end_x) = self.v_line_bounds(x, stroke_size);
++        self.draw_rect(start_x, y, end_x - start_x, size, COLOR_FILL);
++    }
++
++    /// Draws a rect from the (`x`, `y`) of the given `width` and `height` using `color`.
++    fn draw_rect(&mut self, x: f32, y: f32, width: f32, height: f32, color: Pixel) {
++        let start_x = x as usize;
++        let end_x = cmp::min((x + width) as usize, self.width);
++        let start_y = y as usize;
++        let end_y = cmp::min((y + height) as usize, self.height);
++        for y in start_y..end_y {
++            let y = y * self.width;
++            self.buffer[start_x + y..end_x + y].fill(color);
++        }
++    }
++
++    /// Put pixel into buffer with the given color if the color is brighter than the one buffer
++    /// already has in place.
++    #[inline]
++    fn put_pixel(&mut self, x: f32, y: f32, color: Pixel) {
++        if x < 0. || y < 0. || x > self.width as f32 - 1. || y > self.height as f32 - 1. {
++            return;
++        }
++        let index = x as usize + y as usize * self.width;
++        if color._r > self.buffer[index]._r {
++            self.buffer[index] = color;
++        }
++    }
++
++    /// Xiaolin Wu's line drawing from (`from_x`, `from_y`) to (`to_x`, `to_y`).
++    fn draw_line(&mut self, mut from_x: f32, mut from_y: f32, mut to_x: f32, mut to_y: f32) {
++        let steep = (to_y - from_y).abs() > (to_x - from_x).abs();
++        if steep {
++            mem::swap(&mut from_x, &mut from_y);
++            mem::swap(&mut to_x, &mut to_y);
++        }
++        if from_x > to_x {
++            mem::swap(&mut from_x, &mut to_x);
++            mem::swap(&mut from_y, &mut to_y);
++        }
++
++        let delta_x = to_x - from_x;
++        let delta_y = to_y - from_y;
++        let gradient = if delta_x.abs() <= f32::EPSILON {
++            1.
++        } else {
++            delta_y / delta_x
++        };
++
++        let x_end = f32::round(from_x);
++        let y_end = from_y + gradient * (x_end - from_x);
++        let x_gap = 1. - (from_x + 0.5).fract();
++
++        let xpxl1 = x_end;
++        let ypxl1 = y_end.trunc();
++
++        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL._r as f32) as u8);
++        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL._r as f32) as u8);
++        if steep {
++            self.put_pixel(ypxl1, xpxl1, color_1);
++            self.put_pixel(ypxl1 + 1., xpxl1, color_2);
++        } else {
++            self.put_pixel(xpxl1, ypxl1, color_1);
++            self.put_pixel(xpxl1 + 1., ypxl1, color_2);
++        }
++
++        let mut intery = y_end + gradient;
++
++        let x_end = f32::round(to_x);
++        let y_end = to_y + gradient * (x_end - to_x);
++        let x_gap = (to_x + 0.5).fract();
++        let xpxl2 = x_end;
++        let ypxl2 = y_end.trunc();
++
++        let color_1 = Pixel::gray(((1. - y_end.fract()) * x_gap * COLOR_FILL._r as f32) as u8);
++        let color_2 = Pixel::gray((y_end.fract() * x_gap * COLOR_FILL._r as f32) as u8);
++        if steep {
++            self.put_pixel(ypxl2, xpxl2, color_1);
++            self.put_pixel(ypxl2 + 1., xpxl2, color_2);
++        } else {
++            self.put_pixel(xpxl2, ypxl2, color_1);
++            self.put_pixel(xpxl2, ypxl2 + 1., color_2);
++        }
++
++        if steep {
++            for x in xpxl1 as i32 + 1..xpxl2 as i32 {
++                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL._r as f32) as u8);
++                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL._r as f32) as u8);
++                self.put_pixel(intery.trunc(), x as f32, color_1);
++                self.put_pixel(intery.trunc() + 1., x as f32, color_2);
++                intery += gradient;
++            }
++        } else {
++            for x in xpxl1 as i32 + 1..xpxl2 as i32 {
++                let color_1 = Pixel::gray(((1. - intery.fract()) * COLOR_FILL._r as f32) as u8);
++                let color_2 = Pixel::gray((intery.fract() * COLOR_FILL._r as f32) as u8);
++                self.put_pixel(x as f32, intery.trunc(), color_1);
++                self.put_pixel(x as f32, intery.trunc() + 1., color_2);
++                intery += gradient;
++            }
++        }
++    }
++
++    /// Draws a quarter of a circle centered in `(0., self.height - radius)` with radius
++    /// `self.width` and an attached rectangle to form a "╭" using a given `stroke_size` in the
++    /// bottom-right quadrant of the `Canvas` coordinate system.
++    fn draw_rounded_corner(&mut self, stroke_size: usize) {
++        let radius = (self.width.min(self.height) + stroke_size) as f32 / 2.;
++        let stroke_size_f = stroke_size as f32;
++
++        let mut x_offset = 0.;
++        let mut y_offset = 0.;
++        let (long_side, short_side, offset) = if self.height > self.width {
++            (&self.height, &self.width, &mut y_offset)
++        } else {
++            (&self.width, &self.height, &mut x_offset)
++        };
++        let distance_bias = if short_side % 2 == stroke_size % 2 {
++            0.
++        } else {
++            0.5
++        };
++        *offset = *long_side as f32 / 2. - radius + stroke_size_f / 2.;
++        if (self.width % 2 != self.height % 2) && (long_side % 2 == stroke_size % 2) {
++            *offset += 1.;
++        }
++
++        let radius_i = (short_side + stroke_size).div_ceil(2);
++        for y in 0..radius_i {
++            for x in 0..radius_i {
++                let y = y as f32;
++                let x = x as f32;
++                let distance = x.hypot(y) + distance_bias;
++                let value = if distance < radius - stroke_size_f - 1. {
++                    // Inside the circle.
++                    0.
++                } else if distance < radius - stroke_size_f {
++                    // On the inner border.
++                    1. + distance - (radius - stroke_size_f)
++                } else if distance < radius - 1. {
++                    // Inside the stroke.
++                    1.
++                } else if distance < radius {
++                    // On the outer border.
++                    radius - distance
++                } else {
++                    // Outside of the circle.
++                    0.
++                };
++
++                self.put_pixel(
++                    x + x_offset,
++                    y + y_offset,
++                    Pixel::gray((COLOR_FILL._r as f32 * value) as u8),
++                );
++            }
++        }
++
++        if self.height > self.width {
++            self.draw_rect(
++                self.x_center() - stroke_size_f * 0.5,
++                0.,
++                stroke_size_f,
++                y_offset,
++                COLOR_FILL,
++            );
++        } else {
++            self.draw_rect(
++                0.,
++                self.y_center() - stroke_size_f * 0.5,
++                x_offset,
++                stroke_size_f,
++                COLOR_FILL,
++            );
++        }
++    }
++
++    /// Fills the `Canvas` with the given `Color`.
++    fn fill(&mut self, color: Pixel) {
++        self.buffer.fill(color);
++    }
++
++    /// Consumes `Canvas` and returns its underlying storage as raw byte vector.
++    fn into_raw(self) -> Vec<u8> {
++        // SAFETY This is safe since we use `repr(packed)` on `Pixel` struct for underlying storage
++        // of the `Canvas` buffer which consists of three u8 values.
++        unsafe {
++            let capacity = self.buffer.capacity() * mem::size_of::<Pixel>();
++            let len = self.buffer.len() * mem::size_of::<Pixel>();
++            let buf = self.buffer.as_ptr() as *mut u8;
++            mem::forget(self.buffer);
++            Vec::from_raw_parts(buf, len, capacity)
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const WHITE: [u8; 4] = [255, 255, 255, 255];
++
++    #[test]
++    fn coverage() {
++        for character in ('\u{2500}'..='\u{259f}').chain('\u{1fb00}'..='\u{1fb3b}') {
++            assert!(
++                rasterize(character, 6, 16, 1, WHITE).is_some(),
++                "{character}"
++            );
++        }
++        for character in ('\u{2450}'..'\u{2500}').chain('\u{25a0}'..'\u{2600}') {
++            assert!(
++                rasterize(character, 6, 16, 1, WHITE).is_none(),
++                "{character}"
++            );
++        }
++    }
++
++    /// A vertical line must reach the top and bottom pixel rows of every cell
++    /// size, so stacked cells join without gaps.
++    #[test]
++    fn vertical_line_spans_cell() {
++        for (width, height) in [(25, 59), (26, 59), (10, 21), (11, 24), (1, 1)] {
++            let bitmap = rasterize('│', width, height, stroke_size(width as f32), WHITE).unwrap();
++            assert_eq!((bitmap.y, bitmap.width, bitmap.height), (0, width, height));
++            let row_alpha = |row: u32| {
++                let start = (row * width * 4) as usize;
++                bitmap.rgba[start..start + (width * 4) as usize]
++                    .chunks_exact(4)
++                    .map(|pixel| pixel[3])
++                    .max()
++                    .unwrap()
++            };
++            assert_eq!(row_alpha(0), 255, "{width}x{height}");
++            assert_eq!(row_alpha(height - 1), 255, "{width}x{height}");
++        }
++    }
++
++    /// At a fractional scale, neighboring cells round to widths one pixel
++    /// apart (19.5 px cells become 19 and 20 px); a horizontal line must be
++    /// equally thick in both.
++    #[test]
++    fn horizontal_line_even_across_rounded_cells() {
++        let stroke = stroke_size(19.5);
++        let thickness = |width: u32| {
++            let bitmap = rasterize('─', width, 40, stroke, WHITE).unwrap();
++            bitmap
++                .rgba
++                .chunks_exact(4)
++                .filter(|pixel| pixel[3] == 255)
++                .count() as u32
++                / width
++        };
++        assert_eq!(thickness(19), thickness(20));
++    }
++}
+diff --git a/src/config.rs b/src/config.rs
+index caedf4d..6638bdf 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -4,7 +4,7 @@ use cosmic::{
+     cosmic_config::{self, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry},
+     theme,
+ };
+-use cosmic_text::{Metrics, Stretch, Weight};
++use cosmic_text::{Stretch, Weight};
+ use hex_color::HexColor;
+ use serde::{Deserialize, Serialize};
+ 
+@@ -216,6 +216,18 @@ impl Default for Profile {
+     }
+ }
+ 
++/// Height of each terminal row
++#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
++pub enum LineHeight {
++    /// 1.4 times the font size
++    #[default]
++    Standard,
++    /// A percentage of the font's own line height (its ascent plus descent).
++    /// At 100%, box-drawing characters from fonts designed for terminals join
++    /// between rows.
++    Font(u16),
++}
++
+ #[derive(Clone, CosmicConfigEntry, Debug, Deserialize, Eq, PartialEq, Serialize)]
+ pub struct Config {
+     pub app_theme: AppTheme,
+@@ -228,6 +240,9 @@ pub struct Config {
+     pub bold_font_weight: u16,
+     pub font_stretch: u16,
+     pub font_size_zoom_step_mul_100: u16,
++    pub line_height: LineHeight,
++    /// Draw box-drawing and block characters instead of taking them from the font
++    pub draw_box_drawing: bool,
+     pub opacity: u8,
+     pub profiles: BTreeMap<ProfileId, Profile>,
+     pub show_headerbar: bool,
+@@ -258,6 +273,8 @@ impl Default for Config {
+             font_size_zoom_step_mul_100: 100,
+             font_stretch: Stretch::Normal.to_number(),
+             font_weight: Weight::NORMAL.0,
++            line_height: LineHeight::default(),
++            draw_box_drawing: false,
+             opacity: 100,
+             profiles: BTreeMap::new(),
+             show_headerbar: true,
+@@ -329,20 +346,13 @@ impl Config {
+         color_scheme_names
+     }
+ 
+-    fn font_size_adjusted(&self, zoom_adj: i8) -> f32 {
++    pub fn font_size_adjusted(&self, zoom_adj: i8) -> f32 {
+         let font_size = f32::from(self.font_size).max(1.0);
+         let adj = f32::from(zoom_adj);
+         let adj_step = f32::from(self.font_size_zoom_step_mul_100) / 100.0;
+         (font_size + adj * adj_step).max(1.0)
+     }
+ 
+-    // Calculate metrics from font size
+-    pub fn metrics(&self, zoom_adj: i8) -> Metrics {
+-        let font_size = self.font_size_adjusted(zoom_adj);
+-        let line_height = (font_size * 1.4).ceil();
+-        Metrics::new(font_size, line_height)
+-    }
+-
+     pub fn opacity_ratio(&self) -> f32 {
+         f32::from(self.opacity) / 100.0
+     }
+diff --git a/src/main.rs b/src/main.rs
+index d84d300..1279fe8 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -47,9 +47,10 @@ use std::{
+ use tokio::sync::mpsc;
+ 
+ use config::{
+-    AppTheme, CONFIG_VERSION, ColorScheme, ColorSchemeId, ColorSchemeKind, Config, Profile,
+-    ProfileId,
++    AppTheme, CONFIG_VERSION, ColorScheme, ColorSchemeId, ColorSchemeKind, Config, LineHeight,
++    Profile, ProfileId,
+ };
++mod box_drawing;
+ mod config;
+ mod mouse_reporter;
+ 
+@@ -383,8 +384,10 @@ pub enum Message {
+     DefaultFontSize(usize),
+     DefaultFontStretch(usize),
+     DefaultFontWeight(usize),
++    DefaultLineHeight(usize),
+     DefaultZoomStep(usize),
+     DialogMessage(Box<DialogMessage>), // DialogMessage is huge, so we use a box to make the size of this enum smaller on the stack
++    DrawBoxDrawing(bool),
+     Drop(Option<(pane_grid::Pane, segmented_button::Entity, DndDrop)>),
+     Find(bool),
+     FindNext,
+@@ -458,6 +461,7 @@ pub enum Message {
+     WindowClose,
+     WindowNew,
+     WindowFocused,
++    WindowRescaled(f32),
+     WindowUnfocused,
+     ZoomIn,
+     ZoomOut,
+@@ -504,6 +508,9 @@ pub struct App {
+     curr_font_stretches: Vec<Stretch>,
+     zoom_step_names: Vec<String>,
+     zoom_steps: Vec<u16>,
++    line_height_names: Vec<String>,
++    line_heights: Vec<LineHeight>,
++    window_scale_factor: f32,
+     theme_names_dark: Vec<String>,
+     theme_names_light: Vec<String>,
+     themes: HashMap<(String, ColorSchemeKind), TermColors>,
+@@ -704,6 +711,12 @@ impl App {
+         cosmic::command::set_theme(theme)
+     }
+ 
++    /// Screen pixels per logical pixel: the window's scale times the
++    /// application's own interface scale
++    fn screen_scale_factor(&self) -> f32 {
++        self.window_scale_factor * self.core.scale_factor()
++    }
++
+     fn update_render_active_pane_zoom(&mut self, zoom_message: Message) -> Task<Message> {
+         // skip writing config to fs when zoom in/ out
+         // recalculate the pane due to the changes of zoom_adj value
+@@ -1370,6 +1383,10 @@ impl App {
+             .zoom_steps
+             .iter()
+             .position(|zoom_step| zoom_step == &self.config.font_size_zoom_step_mul_100);
++        let line_height_selected = self
++            .line_heights
++            .iter()
++            .position(|line_height| line_height == &self.config.line_height);
+ 
+         let appearance_section = widget::settings::section()
+             .title(fl!("appearance"))
+@@ -1457,6 +1474,15 @@ impl App {
+                         ),
+                     ),
+                 )
++                .add(
++                    widget::settings::item::builder(fl!("default-line-height")).control(
++                        widget::dropdown(
++                            &self.line_height_names,
++                            line_height_selected,
++                            Message::DefaultLineHeight,
++                        ),
++                    ),
++                )
+                 .add(
+                     widget::settings::item::builder(fl!("default-font-weight")).control(
+                         widget::dropdown(
+@@ -1487,6 +1513,10 @@ impl App {
+                 .add(
+                     widget::settings::item::builder(fl!("use-bright-bold"))
+                         .toggler(self.config.use_bright_bold, Message::UseBrightBold),
++                )
++                .add(
++                    widget::settings::item::builder(fl!("draw-box-drawing"))
++                        .toggler(self.config.draw_box_drawing, Message::DrawBoxDrawing),
+                 );
+             let padding = Padding {
+                 top: 0.0,
+@@ -1561,6 +1591,7 @@ impl App {
+         match &self.term_event_tx_opt {
+             Some(term_event_tx) => {
+                 let color_scheme_kind = self.config.color_scheme_kind(self.core.system_theme());
++                let screen_scale_factor = self.screen_scale_factor();
+                 let colors = self
+                     .themes
+                     .get(&self.config.syntax_theme(color_scheme_kind, profile_id_opt))
+@@ -1636,6 +1667,7 @@ impl App {
+                                 self.term_config.clone(),
+                                 options,
+                                 &self.config,
++                                screen_scale_factor,
+                                 *colors,
+                                 profile_id_opt,
+                                 tab_title_override,
+@@ -1819,6 +1851,15 @@ impl Application for App {
+             zoom_steps.push(zoom_step);
+         }
+ 
++        let mut line_height_names = Vec::new();
++        let mut line_heights = Vec::new();
++        line_height_names.push(fl!("line-height-standard"));
++        line_heights.push(LineHeight::Standard);
++        for percent in [90, 100, 105, 110, 115, 120, 130, 140, 150] {
++            line_height_names.push(fl!("line-height-font", percent = percent));
++            line_heights.push(LineHeight::Font(percent));
++        }
++
+         let pane_model = TerminalPaneGrid::new(segmented_button::ModelBuilder::default().build());
+         let mut terminal_ids = HashMap::new();
+         terminal_ids.insert(pane_model.focused(), widget::Id::unique());
+@@ -1862,6 +1903,9 @@ impl Application for App {
+             curr_font_stretches: Vec::new(),
+             zoom_step_names,
+             zoom_steps,
++            line_height_names,
++            line_heights,
++            window_scale_factor: 1.0,
+             theme_names_dark: Vec::new(),
+             theme_names_light: Vec::new(),
+             themes: HashMap::new(),
+@@ -1894,7 +1938,16 @@ impl Application for App {
+         };
+ 
+         app.set_curr_font_weights_and_stretches();
+-        let command = Task::batch([app.update_config(), app.update_title(None)]);
++        let scale_factor_command = match app.core.main_window_id() {
++            Some(window_id) => window::scale_factor(window_id)
++                .map(|scale_factor| cosmic::Action::App(Message::WindowRescaled(scale_factor))),
++            None => Task::none(),
++        };
++        let command = Task::batch([
++            app.update_config(),
++            app.update_title(None),
++            scale_factor_command,
++        ]);
+ 
+         (app, command)
+     }
+@@ -2332,6 +2385,15 @@ impl Application for App {
+                     log::warn!("failed to find bold font weight with index {}", index);
+                 }
+             },
++            Message::DefaultLineHeight(index) => match self.line_heights.get(index) {
++                Some(line_height) => {
++                    config_set!(line_height, *line_height);
++                    return self.update_config();
++                }
++                None => {
++                    log::warn!("failed to find line height with index {}", index);
++                }
++            },
+             Message::DefaultZoomStep(index) => match self.zoom_steps.get(index) {
+                 Some(zoom_step) => {
+                     config_set!(font_size_zoom_step_mul_100, *zoom_step);
+@@ -2785,6 +2847,12 @@ impl Application for App {
+                     config_set!(show_pane_borders, show_pane_borders);
+                 }
+             }
++            Message::DrawBoxDrawing(draw_box_drawing) => {
++                if draw_box_drawing != self.config.draw_box_drawing {
++                    config_set!(draw_box_drawing, draw_box_drawing);
++                    return self.update_config();
++                }
++            }
+             Message::UseBrightBold(use_bright_bold) => {
+                 if use_bright_bold != self.config.use_bright_bold {
+                     config_set!(use_bright_bold, use_bright_bold);
+@@ -3219,6 +3287,20 @@ impl Application for App {
+                 }
+                 return self.update_focus();
+             }
++            Message::WindowRescaled(scale_factor) => {
++                self.window_scale_factor = scale_factor;
++                let screen_scale_factor = self.screen_scale_factor();
++                for (_pane, tab_model) in self.pane_model.panes.iter() {
++                    for entity in tab_model.iter() {
++                        if let Some(terminal) = tab_model.data::<Mutex<Terminal>>(entity) {
++                            terminal
++                                .lock()
++                                .unwrap()
++                                .set_scale_factor(screen_scale_factor);
++                        }
++                    }
++                }
++            }
+             Message::WindowUnfocused => {
+                 self.pane_model.unfocus_all_terminals();
+             }
+@@ -3569,6 +3651,9 @@ impl Application for App {
+                 Event::Mouse(MouseEvent::ButtonReleased(MouseButton::Left)) => {
+                     Some(Message::CopyPrimary(None))
+                 }
++                Event::Window(window::Event::Rescaled(scale_factor)) => {
++                    Some(Message::WindowRescaled(scale_factor))
++                }
+                 _ => None,
+             }),
+             Subscription::run_with(TypeId::of::<TerminalEventSubscription>(), |_| {
+diff --git a/src/terminal.rs b/src/terminal.rs
+index 55aec3b..b57f88a 100644
+--- a/src/terminal.rs
++++ b/src/terminal.rs
+@@ -21,7 +21,8 @@ use cosmic::{
+     widget::{pane_grid, segmented_button},
+ };
+ use cosmic_text::{
+-    Attrs, AttrsList, Buffer, BufferLine, CacheKeyFlags, Family, LineEnding, Shaping, Weight, Wrap,
++    Attrs, AttrsList, Buffer, BufferLine, CacheKeyFlags, Family, FontSystem, LineEnding, Metrics,
++    Shaping, Weight, Wrap,
+ };
+ use indexmap::IndexSet;
+ use std::{
+@@ -40,7 +41,8 @@ use tokio::sync::mpsc;
+ pub use alacritty_terminal::grid::Scroll as TerminalScroll;
+ 
+ use crate::{
+-    config::{ColorSchemeKind, Config as AppConfig, ProfileId},
++    box_drawing,
++    config::{ColorSchemeKind, Config as AppConfig, LineHeight, ProfileId},
+     menu::MenuState,
+     mouse_reporter::MouseReporter,
+ };
+@@ -212,6 +214,9 @@ pub struct Metadata {
+     pub bg: cosmic_text::Color,
+     pub underline_color: cosmic_text::Color,
+     pub flags: Flags,
++    /// Character the terminal draws itself in place of the font's glyph. The
++    /// buffer holds a space in its cell.
++    pub drawn_char: Option<char>,
+ }
+ 
+ impl Metadata {
+@@ -221,6 +226,7 @@ impl Metadata {
+             bg,
+             underline_color,
+             flags,
++            drawn_char: None,
+         }
+     }
+ 
+@@ -234,6 +240,54 @@ impl Metadata {
+     fn with_flags(self, flags: Flags) -> Self {
+         Self { flags, ..self }
+     }
++
++    fn with_drawn_char(self, drawn_char: Option<char>) -> Self {
++        Self { drawn_char, ..self }
++    }
++}
++
++/// Sets the buffer's font size and row height, and returns the cell width and
++/// height.
++///
++/// Row heights are whole screen pixels. A height taken from the font's own
++/// line height is rounded down, so glyphs that span it, such as box-drawing
++/// characters, overlap the next row by less than a pixel instead of leaving a
++/// gap.
++fn set_cell_metrics(
++    buffer: &mut Buffer,
++    font_system: &mut FontSystem,
++    attrs: &Attrs,
++    font_size: f32,
++    line_height: LineHeight,
++    scale_factor: f32,
++) -> (f32, f32) {
++    buffer.set_wrap(Wrap::None);
++    buffer.set_metrics(Metrics::new(font_size, font_size));
++
++    // Use size of space to determine cell size
++    buffer.set_text(" ", attrs, Shaping::Advanced, None);
++    let (cell_width, font_id, font_weight) = {
++        let layout = &buffer.line_layout(font_system, 0).unwrap()[0];
++        let glyph = &layout.glyphs[0];
++        (layout.w, glyph.font_id, glyph.font_weight)
++    };
++    let screen_cell_height = match line_height {
++        LineHeight::Standard => (font_size * 1.4 * scale_factor).ceil(),
++        LineHeight::Font(percent) => {
++            // Read the line height from the font itself: the layout's ascent and
++            // descent can still reflect the previous font size after a zoom.
++            let font = font_system.get_font(font_id, font_weight).unwrap();
++            let metrics = font.metrics();
++            let font_line_height =
++                (metrics.ascent - metrics.descent) / f32::from(metrics.units_per_em) * font_size;
++            (font_line_height * f32::from(percent) / 100.0 * scale_factor).floor()
++        }
++    };
++    let cell_height = screen_cell_height.max(1.0) / scale_factor;
++
++    buffer.set_monospace_width(Some(cell_width));
++    buffer.set_metrics(Metrics::new(font_size, cell_height));
++    (cell_width, cell_height)
+ }
+ 
+ pub struct Terminal {
+@@ -253,10 +307,14 @@ pub struct Terminal {
+     colors: Colors,
+     default_attrs: Attrs<'static>,
+     dim_font_weight: Weight,
++    draw_box_drawing: bool,
++    font_size: f32,
++    line_height: LineHeight,
+     mouse_reporter: MouseReporter,
+     notifier: Notifier,
+     search_regex_opt: Option<RegexSearch>,
+     search_value: String,
++    scale_factor: f32,
+     shell_pid: Option<u32>,
+     size: Size,
+     use_bright_bold: bool,
+@@ -273,6 +331,7 @@ impl Terminal {
+         config: Config,
+         options: Options,
+         app_config: &AppConfig,
++        scale_factor: f32,
+         colors: Colors,
+         profile_id_opt: Option<ProfileId>,
+         tab_title_override: Option<String>,
+@@ -283,7 +342,9 @@ impl Terminal {
+         let bold_font_weight = app_config.bold_font_weight;
+         let use_bright_bold = app_config.use_bright_bold;
+ 
+-        let metrics = app_config.metrics(0);
++        let draw_box_drawing = app_config.draw_box_drawing;
++        let font_size = app_config.font_size_adjusted(0);
++        let line_height = app_config.line_height;
+ 
+         let default_bg = convert_color(&colors, Color::Named(NamedColor::Background));
+         let default_fg = convert_color(&colors, Color::Named(NamedColor::Foreground));
+@@ -300,20 +361,16 @@ impl Terminal {
+             .color(default_fg)
+             .metadata(default_metada_idx);
+ 
+-        let mut buffer = Buffer::new_empty(metrics);
++        let mut buffer = Buffer::new_empty(Metrics::new(font_size, font_size));
+ 
+-        let (cell_width, cell_height) = {
+-            let mut font_system = font_system().write().unwrap();
+-            let font_system = font_system.raw();
+-            buffer.set_wrap(Wrap::None);
+-
+-            // Use size of space to determine cell size
+-            buffer.set_text(" ", &default_attrs, Shaping::Advanced, None);
+-            let layout = buffer.line_layout(font_system, 0).unwrap();
+-            let w = layout[0].w;
+-            buffer.set_monospace_width(Some(w));
+-            (w, metrics.line_height)
+-        };
++        let (cell_width, cell_height) = set_cell_metrics(
++            &mut buffer,
++            font_system().write().unwrap().raw(),
++            &default_attrs,
++            font_size,
++            line_height,
++            scale_factor,
++        );
+ 
+         let size = Size {
+             width: (80.0 * cell_width).ceil() as u32,
+@@ -351,6 +408,9 @@ impl Terminal {
+             context_menu: None,
+             default_attrs,
+             dim_font_weight: Weight(dim_font_weight),
++            draw_box_drawing,
++            font_size,
++            line_height,
+             metadata_set,
+             mouse_reporter: Default::default(),
+             needs_update: true,
+@@ -358,6 +418,7 @@ impl Terminal {
+             profile_id_opt,
+             search_regex_opt: None,
+             search_value: String::new(),
++            scale_factor,
+             shell_pid,
+             size,
+             tab_title_override,
+@@ -415,6 +476,20 @@ impl Terminal {
+         self.zoom_adj = value;
+     }
+ 
++    /// Number of screen pixels per logical pixel
++    pub fn scale_factor(&self) -> f32 {
++        self.scale_factor
++    }
++
++    /// Set the number of screen pixels per logical pixel, which rows are
++    /// aligned to
++    pub fn set_scale_factor(&mut self, scale_factor: f32) {
++        if scale_factor != self.scale_factor {
++            self.scale_factor = scale_factor;
++            self.update_cell_size();
++        }
++    }
++
+     fn set_focused(&mut self, is_focused: bool) {
+         let focus_changed = self.is_focused != is_focused;
+         self.is_focused = is_focused;
+@@ -679,9 +754,15 @@ impl Terminal {
+             update_cell_size = true;
+         }
+ 
+-        let metrics = config.metrics(zoom_adj);
+-        if metrics != self.buffer.metrics() {
+-            self.with_buffer_mut(|buffer| buffer.set_metrics(metrics));
++        if self.draw_box_drawing != config.draw_box_drawing {
++            self.draw_box_drawing = config.draw_box_drawing;
++            update_cell_size = true;
++        }
++
++        let font_size = config.font_size_adjusted(zoom_adj);
++        if font_size != self.font_size || config.line_height != self.line_height {
++            self.font_size = font_size;
++            self.line_height = config.line_height;
+             update_cell_size = true;
+         }
+ 
+@@ -737,17 +818,19 @@ impl Terminal {
+ 
+     pub fn update_cell_size(&mut self) {
+         let default_attrs = self.default_attrs.clone();
++        let (font_size, line_height, scale_factor) =
++            (self.font_size, self.line_height, self.scale_factor);
+         let (cell_width, cell_height) = {
+             let mut font_system = font_system().write().unwrap();
+             self.with_buffer_mut(|buffer| {
+-                buffer.set_wrap(Wrap::None);
+-
+-                // Use size of space to determine cell size
+-                buffer.set_text(" ", &default_attrs, Shaping::Advanced, None);
+-                let layout = buffer.line_layout(font_system.raw(), 0).unwrap();
+-                let w = layout[0].w;
+-                buffer.set_monospace_width(Some(w));
+-                (w, buffer.metrics().line_height)
++                set_cell_metrics(
++                    buffer,
++                    font_system.raw(),
++                    &default_attrs,
++                    font_size,
++                    line_height,
++                    scale_factor,
++                )
+             })
+         };
+ 
+@@ -838,9 +921,13 @@ impl Terminal {
+                     }
+ 
+                     let start = text.len();
++                    let drawn_char = (self.draw_box_drawing
++                        && box_drawing::is_drawn(indexed.cell.c))
++                    .then_some(indexed.cell.c);
+                     // Tab skip/stop is handled by alacritty_terminal
+                     text.push(match indexed.cell.c {
+                         '\t' => ' ',
++                        _ if drawn_char.is_some() => ' ',
+                         c => c,
+                     });
+                     if let Some(zerowidth) = indexed.cell.zerowidth() {
+@@ -959,7 +1046,8 @@ impl Terminal {
+ 
+                     let metadata = Metadata::new(bg, fg)
+                         .with_flags(flags)
+-                        .with_underline_color(underline_color);
++                        .with_underline_color(underline_color)
++                        .with_drawn_char(drawn_char);
+                     let (meta_idx, _) = self.metadata_set.insert_full(metadata);
+                     attrs = attrs.metadata(meta_idx);
+ 
+diff --git a/src/terminal_box.rs b/src/terminal_box.rs
+index d3b743a..14e34a1 100644
+--- a/src/terminal_box.rs
++++ b/src/terminal_box.rs
+@@ -27,7 +27,10 @@ use cosmic::{
+     },
+     iced::{
+         Color, Element, Length, Padding, Point, Rectangle, Size, Vector,
+-        advanced::graphics::text::Raw,
++        advanced::{
++            graphics::text::Raw,
++            image::{self, FilterMethod, Image, Renderer as _},
++        },
+         event::Event,
+         keyboard::{Event as KeyEvent, Key, Modifiers},
+         mouse::{self, Button, Event as MouseEvent, ScrollDelta},
+@@ -39,14 +42,14 @@ use cosmic_text::LayoutGlyph;
+ use indexmap::IndexSet;
+ use std::{
+     array,
+-    cell::Cell,
++    cell::{Cell, RefCell},
+     cmp,
+     collections::HashMap,
+     sync::Mutex,
+     time::{Duration, Instant},
+ };
+ 
+-use crate::{Action, Terminal, TerminalScroll, menu::MenuState, terminal::Metadata};
++use crate::{Action, Terminal, TerminalScroll, box_drawing, menu::MenuState, terminal::Metadata};
+ 
+ const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(100);
+ 
+@@ -472,6 +475,15 @@ where
+ 
+         let mut terminal = self.terminal.lock().unwrap();
+ 
++        // Start the grid on a whole screen pixel. Rows are a whole number of
++        // screen pixels tall, so cell backgrounds and glyphs then round to the
++        // same pixels.
++        let scale_factor = terminal.scale_factor();
++        let view_position = Point::new(
++            (view_position.x * scale_factor).round() / scale_factor,
++            (view_position.y * scale_factor).round() / scale_factor,
++        );
++
+         // Ensure terminal is the right size
+         terminal.resize(view_w as u32, view_h as u32);
+ 
+@@ -723,6 +735,65 @@ where
+             }
+         });
+ 
++        // Draw the characters the terminal draws itself, such as box drawing,
++        // filling each cell's screen pixels exactly
++        terminal.with_buffer(|buffer| {
++            let mut drawn_glyphs = state.drawn_glyphs.borrow_mut();
++            if drawn_glyphs.len() > DRAWN_GLYPH_CACHE_LIMIT {
++                drawn_glyphs.clear();
++            }
++            let clip_bounds =
++                Rectangle::new(view_position, Size::new(view_w as f32, view_h as f32));
++            let cell_height = (buffer.metrics().line_height * scale_factor).round() as u32;
++            let stroke_size = box_drawing::stroke_size(terminal.size().cell_width * scale_factor);
++            for run in buffer.layout_runs() {
++                let top = ((view_position.y + run.line_top) * scale_factor).round();
++                for glyph in run.glyphs {
++                    let Some(character) = terminal.metadata_set[glyph.metadata].drawn_char else {
++                        continue;
++                    };
++                    let left = ((view_position.x + glyph.x) * scale_factor).round();
++                    let right = ((view_position.x + glyph.x + glyph.w) * scale_factor).round();
++                    let color = glyph.color_opt.unwrap_or(cosmic_text::Color(u32::MAX));
++                    let key = (
++                        character,
++                        (right - left) as u32,
++                        cell_height,
++                        stroke_size,
++                        color,
++                    );
++                    let drawn = drawn_glyphs.entry(key).or_insert_with(|| {
++                        let color = [color.r(), color.g(), color.b(), color.a()];
++                        let (_, width, height, stroke_size, _) = key;
++                        box_drawing::rasterize(character, width, height, stroke_size, color).map(
++                            |bitmap| DrawnGlyph {
++                                y: bitmap.y as f32,
++                                width: bitmap.width as f32,
++                                height: bitmap.height as f32,
++                                handle: image::Handle::from_rgba(
++                                    bitmap.width,
++                                    bitmap.height,
++                                    bitmap.rgba,
++                                ),
++                            },
++                        )
++                    });
++                    if let Some(drawn) = drawn {
++                        renderer.draw_image(
++                            Image::new(drawn.handle.clone())
++                                .filter_method(FilterMethod::Nearest)
++                                .snap(true),
++                            Rectangle::new(
++                                Point::new(left / scale_factor, (top + drawn.y) / scale_factor),
++                                Size::new(drawn.width / scale_factor, drawn.height / scale_factor),
++                            ),
++                            clip_bounds,
++                        );
++                    }
++                }
++            }
++        });
++
+         renderer.fill_raw(Raw {
+             buffer: terminal.buffer_weak(),
+             position: view_position,
+@@ -823,8 +894,8 @@ where
+                     .unwrap_or(Color::WHITE); // TODO default color from theme?
+                 let width = terminal.size().cell_width;
+                 let height = terminal.size().cell_height;
+-                let top_left = view_position
+-                    + Vector::new((col as f32 * width).floor(), (line as f32 * height).floor());
++                let top_left =
++                    view_position + Vector::new((col as f32 * width).floor(), line as f32 * height);
+                 match cursor.shape {
+                     CursorShape::Beam => {
+                         let quad = Quad {
+@@ -839,7 +910,7 @@ where
+                                 view_position
+                                     + Vector::new(
+                                         (col as f32 * width).floor(),
+-                                        ((line + 1) as f32 * height).floor(),
++                                        (line + 1) as f32 * height,
+                                     ),
+                                 Size::new(width, 1.0),
+                             ),
+@@ -1938,6 +2009,20 @@ fn update_buffer_drag(
+     true
+ }
+ 
++/// Character, width, height and line width in screen pixels, and color
++type DrawnGlyphKey = (char, u32, u32, usize, cosmic_text::Color);
++
++/// Number of cached drawn characters after which the cache starts over
++const DRAWN_GLYPH_CACHE_LIMIT: usize = 4096;
++
++struct DrawnGlyph {
++    /// Offset from the cell's top edge, in screen pixels
++    y: f32,
++    width: f32,
++    height: f32,
++    handle: image::Handle,
++}
++
+ pub struct State {
+     modifiers: Modifiers,
+     click: Option<(ClickKind, Instant)>,
+@@ -1948,6 +2033,7 @@ pub struct State {
+     scrollbar_rect: Cell<Rectangle<f32>>,
+     autoscroll: DragAutoscroll,
+     preedit: Option<input_method::Preedit>,
++    drawn_glyphs: RefCell<HashMap<DrawnGlyphKey, Option<DrawnGlyph>>>,
+ }
+ 
+ impl State {
+@@ -1963,6 +2049,7 @@ impl State {
+             scrollbar_rect: Cell::new(Rectangle::default()),
+             autoscroll: DragAutoscroll::new(AUTOSCROLL_INTERVAL),
+             preedit: None,
++            drawn_glyphs: RefCell::new(HashMap::new()),
+         }
+     }
+ }
