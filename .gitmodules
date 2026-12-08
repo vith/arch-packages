@@ -218,3 +218,7 @@
 	path = recipes/hostapd-mana-git
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/hostapd-mana-git
+[submodule "recipes/cosmic-terminal-vith"]
+	path = recipes/cosmic-terminal-vith
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/cosmic-terminal-vith
