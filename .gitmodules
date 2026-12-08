@@ -214,3 +214,7 @@
 	path = recipes/wifite-git
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/wifite-git
+[submodule "recipes/hostapd-mana-git"]
+	path = recipes/hostapd-mana-git
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/hostapd-mana-git
