@@ -283,6 +283,49 @@ class PendingImports(unittest.TestCase):
         self.assertFalse((self.root/'EXECUTED').exists())
         self.assertFalse((self.root/'proof'/'example'/'origin.git'/'FETCH_HEAD').exists())
 
+    def stage_branch_watcher(self, authority='maintained'):
+        self.stage_direct_aur()
+        upstream = self.root/'upstream'
+        sources.git('init', upstream)
+        (upstream/'file').write_text('code')
+        sources.git('add', '.', cwd=upstream)
+        sources.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+                    'commit', '-m', 'code', cwd=upstream)
+        sources.git('branch', '-M', 'mana-2.12', cwd=upstream)
+        url = str(upstream)
+        definition = {'id': 'code', 'kind': 'git', 'native_source_index': 1,
+                      'source_template': 'git+'+url, 'url_template': url, 'default_ref': 'refs/heads/mana-2.12',
+                      'checksum_algorithm': 'sha256', 'checksum_index': 1}
+        self.policy['authority'] = authority
+        self.policy['sources'].append(definition)
+        with patch.object(sources, 'public_url', lambda value: value):
+            frozen = sources.freeze_source({**dict.fromkeys(sources.FIELDS), 'id': 'code', 'kind': 'git',
+                                            'source': 'git+'+url, 'url': url, 'ref': 'refs/heads/mana-2.12',
+                                            'checksums': {'sha256': 'SKIP'}, 'work_dir': str(self.root/'code-freeze')})
+        self.lock['sources'].append(frozen)
+        self.watcher = {'id': 'code-branch', 'kind': 'git', 'source_id': 'code', 'url': url, 'ref': 'refs/heads/mana-2.12'}
+        self.provenance['watchers'].append(self.watcher)
+        self.save_direct_aur()
+
+    def test_maintained_aur_import_may_also_follow_its_native_source_branch(self):
+        self.stage_branch_watcher()
+        def admit(label):
+            return imports.validate_admission(self.old, self.new, {}, {'example': self.commit}, self.root/('proof-'+label))
+        with patch.object(sources, 'public_url', lambda value: value):
+            self.assertEqual(admit('accepted'), ['example'])
+            for label, replacement in (('other-branch', {'ref': 'refs/heads/other'}), ('second-aur', {'kind': 'aur'})):
+                with self.subTest(replacement=replacement):
+                    self.provenance['watchers'][-1] = {**self.watcher, **replacement}
+                    self.save_direct_aur()
+                    with self.assertRaises(ValueError):
+                        admit(label)
+
+    def test_stock_aur_import_cannot_add_a_branch_watcher(self):
+        self.stage_branch_watcher(authority='aur')
+        with patch.object(sources, 'public_url', lambda value: value), \
+                self.assertRaisesRegex(ValueError, 'AUR recipe authority'):
+            self.admit()
+
     def test_official_aur_mirror_admission_authenticates_package_branch(self):
         self.stage_direct_aur(mirror=True)
         self.assertEqual(self.admit(), ['example'])

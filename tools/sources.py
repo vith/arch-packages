@@ -355,10 +355,13 @@ def discover_page(watcher, accepted):
 
 
 def discover_git(watcher, accepted):
-    repository=clone(watcher['url'],_work(watcher)/'watched.git',watcher['ref'])
     ref=watcher['ref']
     if not ref.startswith('refs/heads/'):
         raise ValueError('watched ref must be full branch ref')
+    # A fragment-free source builds the remote default branch. Check it on every
+    # sweep: a quiet old branch must not hide that upstream moved elsewhere.
+    verify_default_git_ref(accepted)
+    repository=clone(watcher['url'],_work(watcher)/'watched.git',ref)
     commit=git('rev-parse','--verify',ref+'^{commit}',cwd=repository)
     context=version_context(repository,commit)
     old=accepted.get('commit')

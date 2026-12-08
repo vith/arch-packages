@@ -861,6 +861,35 @@ def write_aur_tree(files,recipe):
         raise ValueError('AUR symlink escapes recipe')
 
 
+VERSION_LINES={'PKGBUILD':re.compile(r'^(pkgver|pkgrel)=.*$',re.M),'.SRCINFO':re.compile(r'^\t(pkgver|pkgrel) = .*$',re.M)}
+
+
+def adopt_aur_version_lines(path,ours,base,theirs,dynamic):
+    """Return ours with version literals reset where both sides changed them.
+
+    A recipe with pkgver() derives its version natively, so its literal
+    pkgver/pkgrel only record the last rendered value. When the AUR also changes
+    them, the AUR value wins instead of making every AUR update conflict."""
+    pattern=VERSION_LINES.get(path)
+    if not dynamic or pattern is None:
+        return ours
+    def lines(text):
+        found={}
+        for match in pattern.finditer(text):
+            if match[1] in found:
+                return None
+            found[match[1]]=match
+        return found
+    a,b,c=lines(ours),lines(base),lines(theirs)
+    if a is None or b is None or c is None:
+        return ours
+    for key,match in sorted(a.items(),key=lambda item:-item[1].start()):
+        line=b.get(key)
+        if line is not None and match[0]!=line[0] and key in c and c[key][0]!=line[0]:
+            ours=ours[:match.start()]+line[0]+ours[match.end():]
+    return ours
+
+
 def integrate_aur(local,transition,work):
     """Three-way file/mode merge without Git attributes, hooks or drivers."""
     ours={}
@@ -880,6 +909,10 @@ def integrate_aur(local,transition,work):
         ours[path.relative_to(local).as_posix()]=value
     base={f['path']:{k:f[k] for k in ('mode','content')} for f in transition['previous_files']}
     theirs={f['path']:{k:f[k] for k in ('mode','content')} for f in transition['files']}
+    dynamic='PKGBUILD' in ours and re.search(r'^\s*pkgver\s*\(\s*\)',ours['PKGBUILD']['content'],re.M) is not None
+    for name in VERSION_LINES:
+        if name in ours and name in base and name in theirs:
+            ours[name]={**ours[name],'content':adopt_aur_version_lines(name,ours[name]['content'],base[name]['content'],theirs[name]['content'],dynamic)}
     work.mkdir(parents=True,exist_ok=False)
     merged={};conflicts=[]
     def choose(a,b,c):

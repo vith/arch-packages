@@ -297,8 +297,13 @@ def validate_intended(name, policy, lock, provenance, work, *, canonical_aur=Fal
     if provenance.get('schema') != 1 or provenance.get('pkgbase') != name or 'aur' not in provenance or not isinstance(provenance.get('watchers'), list) or not provenance['watchers']:
         raise ValueError('incomplete intended upstream provenance')
     if canonical_aur:
-        aur, watchers = provenance['aur'], provenance['watchers']
-        if policy.get('authority') not in {'aur', 'maintained'} or not isinstance(aur, dict) or len(watchers) != 1 or watchers[0].get('kind') != 'aur':
+        aur = provenance['aur']
+        watchers = [w for w in provenance['watchers'] if w.get('kind') == 'aur']
+        # Maintained AUR recipes may also follow the upstream Git branch their
+        # sources build; stock AUR recipes change only with their AUR history.
+        extra = {'git'} if policy.get('authority') == 'maintained' else set()
+        if (policy.get('authority') not in {'aur', 'maintained'} or not isinstance(aur, dict) or len(watchers) != 1
+                or any(w.get('kind') not in {'aur', *extra} for w in provenance['watchers'])):
             raise ValueError('intention requires AUR recipe authority')
         package = aur.get('package')
         if not isinstance(package, str) or not NAME.fullmatch(package):
@@ -348,8 +353,14 @@ def validate_intended(name, policy, lock, provenance, work, *, canonical_aur=Fal
             u.page_provenance(watcher, lock, policy)
         elif watcher['kind'] == 'git':
             source = next((s for s in lock['sources'] if s['id'] == watcher.get('source_id')), None)
-            if source is None or source['kind'] != 'git' or watcher.get('ref') != source['ref'] or watcher['url'] != source['url']:
+            definition = next((s for s in policy['sources'] if s['id'] == watcher.get('source_id')), None)
+            if (source is None or definition is None or source['kind'] != 'git' or watcher.get('ref') != source['ref']
+                    or watcher['url'] != source['url']):
                 raise ValueError('intended Git watcher differs from frozen source')
+            # Watch exactly the branch makepkg checks out: a named branch, or the
+            # enrolled default branch of a fragment-free source.
+            if not watcher['ref'].startswith('refs/heads/') or sources.native_ref(source['source'], definition) != watcher['ref']:
+                raise ValueError('intended Git watcher does not follow the native source branch')
         elif watcher['kind'] == 'aur':
             if not provenance['aur'] or any(provenance['aur'].get(k) != watcher.get(k) for k in ('url', 'package', 'ref')):
                 raise ValueError('intended AUR watcher differs from provenance')
