@@ -266,6 +266,19 @@ class SourceContracts(unittest.TestCase):
             transition=sources.discover_git({'url':self.url,'ref':'refs/heads/integration','work_dir':str(self.root/'discovery')},frozen)
         self.assertFalse(transition['fast_forward'])
 
+    def test_default_branch_watch_fails_when_upstream_moves_default_without_new_commits(self):
+        frozen=self.freeze(self.root/'first')
+        frozen['source']='code::git+'+self.url
+        watcher={'url':self.url,'ref':'refs/heads/integration','work_dir':str(self.root/'discovery')}
+        with patch.object(sources,'public_url',lambda value:value):
+            self.assertIsNone(sources.discover_git(watcher,frozen))
+            sources.git('branch','mana-next',self.head,cwd=self.repo)
+            sources.git('symbolic-ref','HEAD','refs/heads/mana-next',cwd=self.repo)
+            with self.assertRaisesRegex(ValueError,'default Git branch'):
+                sources.discover_git({**watcher,'work_dir':str(self.root/'moved')},frozen)
+            frozen['source']='code::git+'+self.url+'#branch=integration'
+            self.assertIsNone(sources.discover_git({**watcher,'work_dir':str(self.root/'named')},frozen))
+
     def test_exact_unchanged_is_idempotent(self):
         frozen=self.freeze(self.root/'first')
         with patch.object(sources,'public_url',lambda value:value):

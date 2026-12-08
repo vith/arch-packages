@@ -508,6 +508,32 @@ class CandidateBoundaries(unittest.TestCase):
         self.assertEqual((recipe/'local.patch').read_text(),'retained patch')
         self.assertEqual((recipe/'local.patch').stat().st_mode&0o777,0o755)
 
+    def test_aur_update_replaces_rendered_version_literals_of_dynamic_recipes(self):
+        def recipe_text(version,release,extra=''):
+            return 'pkgname=example-git\npkgver='+version+'\npkgrel='+release+'\npkgver() { git describe; }\nbuild() { make; }\n'+extra
+        def srcinfo(version,release):
+            return 'pkgbase = example-git\n\tpkgver = '+version+'\n\tpkgrel = '+release+'\n\tarch = x86_64\n\npkgname = example-git\n'
+        for dynamic in (True,False):
+            with self.subTest(dynamic=dynamic):
+                recipe=self.root/('maintained-'+str(dynamic));recipe.mkdir()
+                strip=(lambda text:text) if dynamic else (lambda text:text.replace('pkgver() { git describe; }\n',''))
+                # Ours: a branch watcher rendered a newer version, plus a local correction.
+                (recipe/'PKGBUILD').write_text(strip(recipe_text('20261007.d8d9e21','1',"provides=('example')\n")))
+                (recipe/'.SRCINFO').write_text(srcinfo('20261007.d8d9e21','1'))
+                transition={'previous_files':[{'path':'PKGBUILD','mode':'100644','content':strip(recipe_text('20260831.eb22863','1'))},
+                                              {'path':'.SRCINFO','mode':'100644','content':srcinfo('20260831.eb22863','1')}],
+                            'files':[{'path':'PKGBUILD','mode':'100644','content':strip(recipe_text('20261101.0a1b2c3','2'))},
+                                     {'path':'.SRCINFO','mode':'100644','content':srcinfo('20261101.0a1b2c3','2')}]}
+                result=update.integrate_aur(recipe,transition,self.root/('merge-'+str(dynamic)))
+                if dynamic:
+                    self.assertEqual(result['conflicts'],[])
+                    files={f['path']:f['content'] for f in result['files']}
+                    self.assertEqual(files['PKGBUILD'],recipe_text('20261101.0a1b2c3','2',"provides=('example')\n"))
+                    self.assertEqual(files['.SRCINFO'],srcinfo('20261101.0a1b2c3','2'))
+                else:
+                    # Literal versions remain a human decision.
+                    self.assertEqual(sorted(result['conflicts']),['.SRCINFO','PKGBUILD'])
+
     def test_aur_conflict_retains_entire_accepted_tree_without_markers(self):
         recipe=self.root/'maintained';recipe.mkdir()
         (recipe/'PKGBUILD').write_text('value=local\n');(recipe/'payload').write_text('local payload')
