@@ -157,7 +157,7 @@ def checkout_data(sha,destination,pins=None,selected=None):
 def status(head,context,state,description):
     if not SHA.fullmatch(head) or context not in {'verify','recipe-policy','candidate-build'}:
         raise ValueError('invalid status identity')
-    api(route('/statuses/'+head),'POST',{'state':state,'context':context,'description':description[:140]})
+    return api(route('/statuses/'+head),'POST',{'state':state,'context':context,'description':description[:140]})
 
 
 def source_status_description(number, base):
@@ -169,7 +169,7 @@ def source_status_description(number, base):
 def source_status(number, base, head, state):
     """Never let an old-base coordinator overwrite newer source evidence."""
     pr_identity(number, base, head)
-    status(head, 'verify', state, source_status_description(number, base))
+    return status(head, 'verify', state, source_status_description(number, base))
 
 
 def run_candidate_tests(root, image):
@@ -659,9 +659,13 @@ def finalize(number, base, head, record_path, directory):
     from tools.source_review import validate_source
     validate_source(number, base, head, directory)
     pr_identity(number, base, head)
-    source_status(number, base, head, 'success')
+    posted = source_status(number, base, head, 'success')
+    if not isinstance(posted, dict) or (posted.get('context'), posted.get('state')) != ('verify', 'success'):
+        raise ValueError('verify status was not recorded')
     from tools.recipe_candidates import required_statuses
-    required_statuses(head)
+    # GitHub's status list can briefly omit a status that was just created,
+    # so use this step's own verify result and read only the other checks.
+    required_statuses(head, posted={'verify'})
     if record['merge_policy'] == 'human':
         return {'merged': False, 'reason': 'Successful source PR awaits human Merge'}
     if record['merge_policy'] != 'automatic':

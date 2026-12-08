@@ -116,13 +116,14 @@ def leaves(sha):
             for row in tree['tree'] if row['type'] != 'tree'}
 
 
-def required_checks(head):
+def required_checks(head, posted=frozenset()):
+    """Require successful protected checks; `posted` names contexts the caller just set to success."""
     from tools import update as u
     # GitHub returns newest first. Preserve the latest result for each context.
     states = {}
     for row in paginate(lambda page: u.api(u.route('/commits/' + head + '/statuses?per_page=100&page=' + str(page)))):
         states.setdefault(row['context'], row['state'])
-    if any(states.get(context) != 'success' for context in ('verify', 'candidate-build', 'recipe-policy')):
+    if any(states.get(context) != 'success' for context in ('verify', 'candidate-build', 'recipe-policy') if context not in posted):
         raise ValueError('required exact-head protected checks missing')
 
 
