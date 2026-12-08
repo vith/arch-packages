@@ -5,7 +5,7 @@
 
 pkgname=hostapd-mana-git
 pkgver=20260831.eb22863ed
-pkgrel=1
+pkgrel=1.1
 pkgdesc='IEEE 802.11 AP, IEEE 802.1X/WPA/WPA2/EAP/RADIUS Authenticator with Mana patches'
 arch=(i686 x86_64 aarch64 armv7l)
 url=https://github.com/sensepost/hostapd-mana
@@ -14,6 +14,9 @@ depends=(
   libnl
   openssl
 )
+# Same binaries as the non-VCS hostapd-mana package.
+provides=(hostapd-mana)
+conflicts=(hostapd-mana)
 makedepends=(
   git
 )
