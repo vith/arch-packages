@@ -866,7 +866,8 @@ class MainSourceRoute(unittest.TestCase):
     def test_successful_nontrivial_main_source_tests_do_not_merge_for_user(self):
         record = {'kind': 'code', 'pr_number': 7, 'base': 'a'*40, 'head': 'b'*40, 'merge_policy': 'human'}
         with patch.object(update, 'load', return_value=record), patch.object(update, 'pr_identity'), \
-                patch('tools.source_review.validate_source'), patch.object(update, 'status'), \
+                patch('tools.source_review.validate_source'), \
+                patch.object(update, 'status', return_value={'context': 'verify', 'state': 'success'}), \
                 patch('tools.recipe_candidates.required_statuses'), \
                 patch.object(update, 'api', side_effect=AssertionError('nontrivial main Merge remains human')):
             self.assertFalse(update.finalize(7, 'a'*40, 'b'*40, 'candidate.json', 'work')['merged'])
@@ -874,13 +875,31 @@ class MainSourceRoute(unittest.TestCase):
     def test_automatic_bookkeeping_handoff_uses_exact_merged_sha(self):
         record = {'kind': 'bookkeeping', 'pr_number': 7, 'base': 'a'*40, 'head': 'b'*40, 'merge_policy': 'automatic'}
         with patch.object(update, 'load', return_value=record), patch.object(update, 'pr_identity'), \
-                patch('tools.source_review.validate_source'), patch.object(update, 'status'), \
+                patch('tools.source_review.validate_source'), \
+                patch.object(update, 'status', return_value={'context': 'verify', 'state': 'success'}), \
                 patch('tools.recipe_candidates.required_statuses'), \
                 patch.object(update, 'repository', return_value='owner/repo'), \
                 patch.object(update, 'api', side_effect=[{'merged': True, 'sha': 'c'*40}, None]) as api:
             self.assertTrue(update.finalize(7, 'a'*40, 'b'*40, 'candidate.json', 'work')['merged'])
             self.assertEqual(api.call_args_list[0].args[2], {'sha': 'b'*40, 'merge_method': 'merge'})
             self.assertEqual(api.call_args_list[1].args[2]['inputs']['accepted_sha'], 'c'*40)
+
+    def test_main_finalize_uses_its_own_verify_status_when_the_list_lags(self):
+        record = {'kind': 'bookkeeping', 'pr_number': 7, 'base': 'a'*40, 'head': 'b'*40, 'merge_policy': 'human'}
+        posted = {'context': 'verify', 'state': 'success'}
+        older = [{'context': 'verify', 'state': 'failure'}, {'context': 'candidate-build', 'state': 'success'},
+                 {'context': 'recipe-policy', 'state': 'success'}]
+        with patch.object(update, 'load', return_value=record), patch.object(update, 'pr_identity'), \
+                patch('tools.source_review.validate_source'), \
+                patch.object(update, 'repository', return_value='owner/repo'), \
+                patch.object(update, 'api', side_effect=lambda path, *args: posted if args else older):
+            self.assertFalse(update.finalize(7, 'a'*40, 'b'*40, 'candidate.json', 'work')['merged'])
+            older[1]['state'] = 'pending'
+            with self.assertRaisesRegex(ValueError, 'protected checks missing'):
+                update.finalize(7, 'a'*40, 'b'*40, 'candidate.json', 'work')
+            posted['state'] = 'failure'
+            with self.assertRaisesRegex(ValueError, 'verify status was not recorded'):
+                update.finalize(7, 'a'*40, 'b'*40, 'candidate.json', 'work')
 
 
 class ProposalNamespaces(unittest.TestCase):

@@ -163,9 +163,9 @@ def export_recipe(sha, destination):
     return u.extract_tree(archive, destination)
 
 
-def required_statuses(head):
+def required_statuses(head, posted=frozenset()):
     from tools.recipe_acceptance import required_checks
-    required_checks(head)
+    required_checks(head, posted)
     return {key: 'success' for key in ('verify', 'candidate-build', 'recipe-policy')}
 
 
