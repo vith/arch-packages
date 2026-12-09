@@ -52,9 +52,10 @@ build() {
 
 	mkdir -p "./completions"
 
-	"./target/release/${_pkgname}" completion zsh > "./completions/${_pkgexec}.zsh"
-	"./target/release/${_pkgname}" completion bash > "./completions/${_pkgexec}.bash"
-	"./target/release/${_pkgname}" completion fish > "./completions/${_pkgexec}.fish"
+	local _bin="${CARGO_TARGET_DIR:-target}/release/${_pkgname}"
+	"${_bin}" completion zsh > "./completions/${_pkgexec}.zsh"
+	"${_bin}" completion bash > "./completions/${_pkgexec}.bash"
+	"${_bin}" completion fish > "./completions/${_pkgexec}.fish"
 }
 
 package() {
@@ -62,7 +63,7 @@ package() {
 
 	install -dm755 "${pkgdir}"/usr/{bin,lib}
 
-	install -Dm755 "target/release/${_pkgname}" "${pkgdir}/usr/lib/${_pkgname}/${_pkgexec}"
+	install -Dm755 "${CARGO_TARGET_DIR:-target}/release/${_pkgname}" "${pkgdir}/usr/lib/${_pkgname}/${_pkgexec}"
 	ln -sf ../lib/${_pkgname}/${_pkgexec} "${pkgdir}/usr/bin/${_pkgexec}"
 
 	install -Dm644 "completions/${_pkgexec}.zsh" "${pkgdir}/usr/share/zsh/site-functions/_${_pkgexec}"
