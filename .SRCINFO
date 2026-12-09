@@ -1,6 +1,6 @@
 pkgbase = carapace-spec
 	pkgdesc = A multi-shell completion spec
-	pkgver = 1.10.0_alpha
+	pkgver = 1.10.2
 	pkgrel = 1
 	url = https://github.com/carapace-sh/carapace-spec
 	arch = x86_64
@@ -9,7 +9,7 @@ pkgbase = carapace-spec
 	makedepends = git
 	provides = carapace-spec-bin
 	conflicts = carapace-spec-bin
-	source = carapace-spec::git+https://github.com/carapace-sh/carapace-spec.git#tag=v1.10.0-alpha
-	sha256sums = ff48e5eeae52f48b9dd5273471cee87ff932db3f1817a3bce09bab884c8bf29c
+	source = carapace-spec::git+https://github.com/carapace-sh/carapace-spec.git#tag=v1.10.2
+	sha256sums = da565cc520350158395a2a7285c561518476c672ded5fa7e13da6960dfe740c9
 
 pkgname = carapace-spec

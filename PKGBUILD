@@ -1,7 +1,7 @@
 # Maintainer: rsteube <rsteube@users.noreply.github.com>
 
 pkgname=carapace-spec
-pkgver=1.10.0_alpha
+pkgver=1.10.2
 pkgrel=1
 _upstream_version="${pkgver//_/-}"
 pkgdesc='A multi-shell completion spec'
@@ -12,7 +12,7 @@ makedepends=('go' 'git')
 provides=('carapace-spec-bin')
 conflicts=('carapace-spec-bin')
 source=("$pkgname::git+$url.git#tag=v$_upstream_version")
-sha256sums=('ff48e5eeae52f48b9dd5273471cee87ff932db3f1817a3bce09bab884c8bf29c')
+sha256sums=('da565cc520350158395a2a7285c561518476c672ded5fa7e13da6960dfe740c9')
 
 prepare() {
     cd "$srcdir/$pkgname"
