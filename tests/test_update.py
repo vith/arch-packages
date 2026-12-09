@@ -546,6 +546,15 @@ class CandidateBoundaries(unittest.TestCase):
         self.assertEqual((recipe/'PKGBUILD').read_text(),'value=local\n')
         self.assertFalse((recipe/'new').exists())
 
+    def test_aur_conflict_with_several_hunks_in_one_file_is_recorded(self):
+        recipe=self.root/'maintained';recipe.mkdir()
+        middle=''.join('stable_'+str(i)+'=value\n' for i in range(8))
+        (recipe/'PKGBUILD').write_text('first=local\n'+middle+'last=local\n')
+        transition={'previous_files':[{'path':'PKGBUILD','mode':'100644','content':'first=base\n'+middle+'last=base\n'}],
+                    'files':[{'path':'PKGBUILD','mode':'100644','content':'first=upstream\n'+middle+'last=upstream\n'}]}
+        result=update.integrate_aur(recipe,transition,self.root/'merge')
+        self.assertEqual(result,{'conflicts':['PKGBUILD'],'files':None})
+
     def test_aur_three_way_detects_delete_modify_conflict(self):
         recipe=self.root/'maintained';recipe.mkdir()
         (recipe/'payload').write_text('locally modified')
