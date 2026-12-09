@@ -12,7 +12,7 @@ pkgname=${_cratename}
 pkgdesc="Easy, fast and local-first microVM runtime"
 
 pkgver=0.8.3
-pkgrel=2
+pkgrel=2.1
 _pkgvername=${pkgver}
 
 arch=('x86_64' 'aarch64')
