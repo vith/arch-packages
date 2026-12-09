@@ -2,17 +2,17 @@
 
 pkgbase=computer-use-linux
 pkgname=('computer-use-linux' 'gnome-shell-extension-computer-use-linux')
-pkgver=0.7.36
+pkgver=0.7.67
 pkgrel=1
 pkgdesc="Control a real Linux desktop from any MCP host (AT-SPI, portals, multi-compositor window targeting)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/agent-sh/computer-use-linux"
 license=('MIT')
 makedepends=('cargo')
-checkdepends=('dbus' 'python-gobject')
+checkdepends=('dbus' 'nodejs' 'python-gobject')
 source=("${pkgbase}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         'gnome-indicator-test.patch')
-sha256sums=('f20d7ac0c4fe37e6448e07675f1d9034cf3241ae2911ca77bfce9554b2db74c4'
+sha256sums=('26280a2fd16403b8d3b64c75de6de963fb8612870c80228e9af31406f84e7754'
             '3ee3fdbc16683dff37f012ae0f2a73954db3da3c67a226a1ee3776a811e1bf0d')
 
 _uuid=computer-use-linux@avifenesh.dev
@@ -46,20 +46,26 @@ build() {
 
 check() {
     cd "${pkgbase}-${pkgver}"
+    export CARGO_PROFILE_DEV_DEBUG=0
     export RUSTUP_TOOLCHAIN=stable
 
     # The KWin backend tests spawn a private dbus-daemon (see checkdepends).
-    cargo test --frozen --release
+    # The AT-SPI fixture fails here: the a11y bus uses dbus-broker, which
+    # starts the registry as a user unit that the desktop already runs.
+    cargo test --frozen -- \
+        --skip background_text_and_keys_reach_an_atspi_element_without_focus
 }
 
 package_computer-use-linux() {
     depends=('at-spi2-core' 'gcc-libs' 'glibc')
     optdepends=(
+        'fontconfig: text in the on-screen indicator'
         'gnome-screenshot: screenshot fallback for background sessions'
         'gnome-shell-extension-computer-use-linux: window targeting on GNOME'
         'hyprland: window targeting on Hyprland'
         'i3-wm: window targeting on i3'
         'niri: window targeting on niri'
+        'nodejs: opt-in js REPL tool'
         'sway: window targeting on Sway'
         'wmctrl: window management on generic X11/EWMH'
         'wtype: text input on wlroots compositors'
@@ -73,6 +79,7 @@ package_computer-use-linux() {
     local release_dir="${CARGO_TARGET_DIR:-target}/release"
     install -Dm755 "${release_dir}/${pkgname}" "${pkgdir}/usr/bin/${pkgname}"
     install -Dm755 "${release_dir}/${pkgname}-cosmic" "${pkgdir}/usr/bin/${pkgname}-cosmic"
+    install -Dm755 "${release_dir}/${pkgname}-indicator" "${pkgdir}/usr/bin/${pkgname}-indicator"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }
 
