@@ -1,7 +1,7 @@
 # Maintainer: rsteube <rsteube@users.noreply.github.com>
 
 pkgname=carapace-bridge
-pkgver=1.8.0_alpha
+pkgver=1.8.2
 pkgrel=1
 _upstream_version="${pkgver//_/-}"
 pkgdesc='A multi-shell completion bridge'
@@ -12,7 +12,7 @@ makedepends=('go' 'git')
 provides=('carapace-bridge-bin')
 conflicts=('carapace-bridge-bin')
 source=("$pkgname::git+$url.git#tag=v$_upstream_version")
-sha256sums=('9c237f9dabe4891d92448f8b561e980c775b7f826dad000df0680a9d87e96f19')
+sha256sums=('6d8ef9649b06f1bfb661bffdfe9578b4a52a2e7c4797ebabb34c3a2d37815073')
 
 prepare() {
     cd "$srcdir/$pkgname"

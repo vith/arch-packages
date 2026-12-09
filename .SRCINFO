@@ -1,6 +1,6 @@
 pkgbase = carapace-bridge
 	pkgdesc = A multi-shell completion bridge
-	pkgver = 1.8.0_alpha
+	pkgver = 1.8.2
 	pkgrel = 1
 	url = https://github.com/carapace-sh/carapace-bridge
 	arch = x86_64
@@ -9,7 +9,7 @@ pkgbase = carapace-bridge
 	makedepends = git
 	provides = carapace-bridge-bin
 	conflicts = carapace-bridge-bin
-	source = carapace-bridge::git+https://github.com/carapace-sh/carapace-bridge.git#tag=v1.8.0-alpha
-	sha256sums = 9c237f9dabe4891d92448f8b561e980c775b7f826dad000df0680a9d87e96f19
+	source = carapace-bridge::git+https://github.com/carapace-sh/carapace-bridge.git#tag=v1.8.2
+	sha256sums = 6d8ef9649b06f1bfb661bffdfe9578b4a52a2e7c4797ebabb34c3a2d37815073
 
 pkgname = carapace-bridge
