@@ -947,7 +947,8 @@ def integrate_aur(local,transition,work):
             env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')
             result=subprocess.run(['git','-c','core.hooksPath=/dev/null','merge-file','--stdout','--',*map(str,paths)],env=env,capture_output=True)
             if result.returncode!=0:
-                if result.returncode==1 or b'Cannot merge binary' in result.stderr:
+                # merge-file exits with the conflict count (capped at 127); errors exit above that.
+                if 0<result.returncode<=127 or b'Cannot merge binary' in result.stderr:
                     conflicts.append(name);continue
                 raise ValueError('deterministic recipe three-way merge failed')
             if len(result.stdout)>MAX_FILE:
