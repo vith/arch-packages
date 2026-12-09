@@ -9,7 +9,7 @@ arch=('x86_64' 'aarch64')
 url="https://github.com/agent-sh/computer-use-linux"
 license=('MIT')
 makedepends=('cargo')
-checkdepends=('dbus' 'python-gobject')
+checkdepends=('dbus' 'nodejs' 'python-gobject')
 source=("${pkgbase}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
         'gnome-indicator-test.patch')
 sha256sums=('26280a2fd16403b8d3b64c75de6de963fb8612870c80228e9af31406f84e7754'
@@ -65,6 +65,7 @@ package_computer-use-linux() {
         'hyprland: window targeting on Hyprland'
         'i3-wm: window targeting on i3'
         'niri: window targeting on niri'
+        'nodejs: opt-in js REPL tool'
         'sway: window targeting on Sway'
         'wmctrl: window management on generic X11/EWMH'
         'wtype: text input on wlroots compositors'
