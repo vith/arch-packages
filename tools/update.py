@@ -868,14 +868,36 @@ def write_aur_tree(files,recipe):
 VERSION_LINES={'PKGBUILD':re.compile(r'^(pkgver|pkgrel)=.*$',re.M),'.SRCINFO':re.compile(r'^\t(pkgver|pkgrel) = .*$',re.M)}
 
 
-def adopt_aur_version_lines(path,ours,base,theirs,dynamic):
+LITERAL_VERSION=re.compile(r'''^(pkgver|pkgrel)=(["']?)([A-Za-z0-9.+_~:-]+)\2[ \t]*$''',re.M)
+
+
+def local_release_only(ours,base):
+    """True when ours only adds a fractional local release to the AUR version.
+
+    pkgrel 2.1 over the AUR's 2 marks a local rebuild of that AUR release, so a
+    newer AUR release supersedes it rather than conflicting with it."""
+    def values(text):
+        found={}
+        for match in LITERAL_VERSION.finditer(text):
+            if match[1] in found:
+                return None
+            found[match[1]]=match[3]
+        return found if set(found)=={'pkgver','pkgrel'} else None
+    a,b=values(ours),values(base)
+    return (a is not None and b is not None and a['pkgver']==b['pkgver']
+            and re.fullmatch(re.escape(b['pkgrel'])+r'\.[0-9]+',a['pkgrel']) is not None)
+
+
+def adopt_aur_version_lines(path,ours,base,theirs,adopt):
     """Return ours with version literals reset where both sides changed them.
 
-    A recipe with pkgver() derives its version natively, so its literal
-    pkgver/pkgrel only record the last rendered value. When the AUR also changes
-    them, the AUR value wins instead of making every AUR update conflict."""
+    Callers adopt the AUR version when the local literals carry no version
+    decision of their own: a recipe with pkgver() only records its last rendered
+    value, and a fractional local pkgrel only marks a rebuild of that AUR
+    release. When the AUR also changes them, the AUR value wins instead of
+    making every AUR update conflict."""
     pattern=VERSION_LINES.get(path)
-    if not dynamic or pattern is None:
+    if not adopt or pattern is None:
         return ours
     def lines(text):
         found={}
@@ -913,10 +935,11 @@ def integrate_aur(local,transition,work):
         ours[path.relative_to(local).as_posix()]=value
     base={f['path']:{k:f[k] for k in ('mode','content')} for f in transition['previous_files']}
     theirs={f['path']:{k:f[k] for k in ('mode','content')} for f in transition['files']}
-    dynamic='PKGBUILD' in ours and re.search(r'^\s*pkgver\s*\(\s*\)',ours['PKGBUILD']['content'],re.M) is not None
+    adopt='PKGBUILD' in ours and (re.search(r'^\s*pkgver\s*\(\s*\)',ours['PKGBUILD']['content'],re.M) is not None
+                                  or 'PKGBUILD' in base and local_release_only(ours['PKGBUILD']['content'],base['PKGBUILD']['content']))
     for name in VERSION_LINES:
         if name in ours and name in base and name in theirs:
-            ours[name]={**ours[name],'content':adopt_aur_version_lines(name,ours[name]['content'],base[name]['content'],theirs[name]['content'],dynamic)}
+            ours[name]={**ours[name],'content':adopt_aur_version_lines(name,ours[name]['content'],base[name]['content'],theirs[name]['content'],adopt)}
     work.mkdir(parents=True,exist_ok=False)
     merged={};conflicts=[]
     def choose(a,b,c):
