@@ -534,6 +534,31 @@ class CandidateBoundaries(unittest.TestCase):
                     # Literal versions remain a human decision.
                     self.assertEqual(sorted(result['conflicts']),['.SRCINFO','PKGBUILD'])
 
+    def test_aur_release_supersedes_fractional_local_pkgrel(self):
+        def recipe_text(version,release,install='target/release/example'):
+            return 'pkgname=example\npkgver='+version+'\npkgrel='+release+'\nbuild() { make; }\npackage() { install '+install+'; }\n'
+        def srcinfo(version,release):
+            return 'pkgbase = example\n\tpkgver = '+version+'\n\tpkgrel = '+release+'\n\tarch = x86_64\n\npkgname = example\n'
+        local_install='"${CARGO_TARGET_DIR:-target}"/release/example'
+        transition={'previous_files':[{'path':'PKGBUILD','mode':'100644','content':recipe_text('0.8.3','2')},
+                                      {'path':'.SRCINFO','mode':'100644','content':srcinfo('0.8.3','2')}],
+                    'files':[{'path':'PKGBUILD','mode':'100644','content':recipe_text('0.8.4','1')},
+                             {'path':'.SRCINFO','mode':'100644','content':srcinfo('0.8.4','1')}]}
+        for local_release,adopted in (('2.1',True),('3',False)):
+            with self.subTest(local_release=local_release):
+                recipe=self.root/('maintained-'+local_release);recipe.mkdir()
+                (recipe/'PKGBUILD').write_text(recipe_text('0.8.3',local_release,local_install))
+                (recipe/'.SRCINFO').write_text(srcinfo('0.8.3',local_release))
+                result=update.integrate_aur(recipe,transition,self.root/('merge-'+local_release))
+                if adopted:
+                    self.assertEqual(result['conflicts'],[])
+                    files={f['path']:f['content'] for f in result['files']}
+                    self.assertEqual(files['PKGBUILD'],recipe_text('0.8.4','1',local_install))
+                    self.assertEqual(files['.SRCINFO'],srcinfo('0.8.4','1'))
+                else:
+                    # A whole-number local release is a deliberate version decision.
+                    self.assertEqual(sorted(result['conflicts']),['.SRCINFO','PKGBUILD'])
+
     def test_aur_conflict_retains_entire_accepted_tree_without_markers(self):
         recipe=self.root/'maintained';recipe.mkdir()
         (recipe/'PKGBUILD').write_text('value=local\n');(recipe/'payload').write_text('local payload')
