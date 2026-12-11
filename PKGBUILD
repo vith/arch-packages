@@ -83,8 +83,8 @@ build() {
       const assert = require("node:assert/strict");
       const native = require(process.argv[1]);
       assert.equal(native.__piNativesBuildVersion(), process.argv[2]);
-      const input = "*** Edit File: local://notes\n*** Find\nold\n*** Replace\nnew\n" +
-        "*** Edit File: src/config.go\n*** Find\nold\n*** Replace\nnew";
+      const input = "@@:open local://notes\n@@:find\nold\n@@:rep\nnew\n" +
+        "@@:open src/config.go\n@@:find\nold\n@@:rep\nnew";
       assert.deepEqual(native.editInspect("sloppy", JSON.stringify({ input })).paths,
         ["local://notes", "src/config.go"]);
     ' "$extracted_addon" "$fork_version"
