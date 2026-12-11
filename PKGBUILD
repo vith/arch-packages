@@ -1,6 +1,6 @@
 # Maintainer: vith
 pkgname=oh-my-pi-vith-git
-pkgver=19.5.0.vith.r445.gece5b6e1f9de
+pkgver=19.5.0.vith.r447.g3963339dd761
 pkgrel=1
 pkgdesc='Oh My Pi coding agent — vith fork'
 arch=('x86_64')
