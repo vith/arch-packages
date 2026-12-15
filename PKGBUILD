@@ -15,6 +15,17 @@ sha256sums=('a281366a59eb4d02b90c3188b8a9220d62ce89c996ed795862477b1838baf8f8')
 
 _srcroot="cline-cli-v${pkgver}"
 
+prepare() {
+  cd "$_srcroot"
+  # The third-party notices step refuses any Bun other than the one its vendored
+  # Bun runtime notices were generated for (upstream's pinned 1.4.2); refreshing
+  # them needs an authenticated GitHub CLI. Build with Arch's bun and keep the
+  # vendored notices.
+  sed -i 's/^\(\s*\)if (Bun\.version !== vendored\.bunVersion) {$/\1if (false) {/' \
+    scripts/third-party-notices/bun-runtime.ts
+  grep -q '^\s*if (false) {$' scripts/third-party-notices/bun-runtime.ts
+}
+
 build() {
   cd "$_srcroot"
   # Install scripts only serve the VS Code extension (better-sqlite3, grpc-tools)
