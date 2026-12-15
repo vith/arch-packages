@@ -18,8 +18,11 @@ Personal x86_64 Arch Linux packages, built on GitHub Actions and distributed as 
 | `python-google-genai` | AUR-derived recipe |
 | `apexshot` | [Upstream source tags](https://github.com/apex-shot/apexshot), maintained source-build recipe |
 | `bcompare4` and its file-manager extensions | Unmodified Beyond Compare 4 binaries from [Scooter Software](https://www.scootersoftware.com/download/v4), updated within the 4.x line |
+| `sesh` | [Upstream Go source tags](https://github.com/joshmedeski/sesh) |
+| `mimo-code` | [Upstream source tags](https://github.com/XiaomiMiMo/MiMo-Code), compiled with Bun |
+| `cline` | [Upstream `cli-v*` source tags](https://github.com/cline/cline), compiled with Bun |
 
-`nasctui` replaces `nasc-tui-bin` and keeps the `nasc` command. The archive-mounter package contains a desktop entry rather than a compiled program. Carapace is compiled from Go source; `carapace-bin` is the upstream source repository's name, not a prebuilt package input.
+`nasctui` replaces `nasc-tui-bin` and keeps the `nasc` command. `sesh`, `mimo-code` and `cline` replace the AUR's prebuilt `sesh-bin`, `mimo-code-bin` and `cline-cli` packages and keep their commands (`sesh`, `mimo`, `cline`). The archive-mounter package contains a desktop entry rather than a compiled program. Carapace is compiled from Go source; `carapace-bin` is the upstream source repository's name, not a prebuilt package input.
 
 `oh-my-pi-vith-git` follows the fork's `integration` branch. Each signed snapshot records the actual source commit and resulting package version. This is a per-build identity, not a permanent pin preventing later Git updates.
 

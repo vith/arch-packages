@@ -218,3 +218,15 @@
 	path = recipes/cosmic-terminal-vith
 	url = https://github.com/vith/arch-packages.git
 	branch = pkg/cosmic-terminal-vith
+[submodule "recipes/sesh"]
+	path = recipes/sesh
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/sesh
+[submodule "recipes/mimo-code"]
+	path = recipes/mimo-code
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/mimo-code
+[submodule "recipes/cline"]
+	path = recipes/cline
+	url = https://github.com/vith/arch-packages.git
+	branch = pkg/cline
