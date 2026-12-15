@@ -1,0 +1,9 @@
+pkgbase = mimo-code
+	pkgdesc = Xiaomi MiMo coding agent for the terminal (opencode fork)
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/XiaomiMiMo/MiMo-Code
+	arch = x86_64
+	license = MIT
+
+pkgname = mimo-code
