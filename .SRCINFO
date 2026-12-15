@@ -1,0 +1,9 @@
+pkgbase = sesh
+	pkgdesc = Smart terminal session manager
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/joshmedeski/sesh
+	arch = x86_64
+	license = MIT
+
+pkgname = sesh
