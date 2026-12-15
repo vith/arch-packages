@@ -1,0 +1,9 @@
+pkgbase = cline
+	pkgdesc = Autonomous coding agent CLI - capable of creating/editing files, running commands, using the browser, and more
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/cline/cline
+	arch = x86_64
+	license = Apache-2.0
+
+pkgname = cline
