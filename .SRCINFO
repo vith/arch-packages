@@ -1,9 +1,24 @@
 pkgbase = mimo-code
 	pkgdesc = Xiaomi MiMo coding agent for the terminal (opencode fork)
-	pkgver = 0
+	pkgver = 0.1.18
 	pkgrel = 1
 	url = https://github.com/XiaomiMiMo/MiMo-Code
 	arch = x86_64
 	license = MIT
+	makedepends = bun
+	depends = glibc
+	depends = icu
+	depends = libgcc
+	depends = libstdc++
+	depends = ripgrep
+	optdepends = wl-clipboard: clipboard support on Wayland
+	optdepends = xclip: clipboard support on X11
+	optdepends = xsel: clipboard support on X11
+	provides = mimo-code-bin
+	conflicts = mimo-code-bin
+	options = !debug
+	options = !strip
+	source = mimo-code-0.1.18.tar.gz::https://github.com/XiaomiMiMo/MiMo-Code/archive/refs/tags/v0.1.18.tar.gz
+	sha256sums = 25256c3174b71191e33a5bf28f80faa21f16dcc8f0b3d8ba041f83b5f0101a81
 
 pkgname = mimo-code
