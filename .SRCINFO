@@ -1,9 +1,17 @@
 pkgbase = sesh
 	pkgdesc = Smart terminal session manager
-	pkgver = 0
+	pkgver = 2.37.0
 	pkgrel = 1
 	url = https://github.com/joshmedeski/sesh
 	arch = x86_64
 	license = MIT
+	makedepends = go
+	depends = glibc
+	depends = tmux
+	depends = zoxide
+	provides = sesh-bin
+	conflicts = sesh-bin
+	source = sesh-2.37.0.tar.gz::https://github.com/joshmedeski/sesh/archive/refs/tags/v2.37.0.tar.gz
+	sha256sums = 367b08aafabd4aee469f10c2d5bec7691736380ec5d665400c8f8fb05d721f54
 
 pkgname = sesh
