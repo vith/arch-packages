@@ -2,7 +2,7 @@
 # Independently maintained source build; upstream's installer, get.sh and the
 # prebuilt isle-bin release programs are not used.
 pkgname=isle
-pkgver=1.8.5
+pkgver=1.8.6
 pkgrel=1
 pkgdesc='Notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf and a voice assistant'
 arch=('x86_64')
@@ -32,7 +32,7 @@ makedepends=(
 optdepends=('vulkan-icd-loader: speech recognition on the graphics card, else on the processor')
 install=isle.install
 source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}")
-sha256sums=('42cefc0c5bcbfac09e1a737b56b651f9909b6a36d104a6acbacfe728a0928b67')
+sha256sums=('0d8e455a79b5df3763ef6d026c8995305c5696986d8632ed1aed72856df282fd')
 options=('!lto')
 
 prepare() {
