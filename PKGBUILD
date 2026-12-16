@@ -1,5 +1,5 @@
 pkgname=sesh
-pkgver=2.37.0
+pkgver=2.38.0
 pkgrel=1
 pkgdesc='Smart terminal session manager'
 arch=('x86_64')
@@ -10,7 +10,7 @@ makedepends=('go')
 provides=('sesh-bin')
 conflicts=('sesh-bin')
 source=("sesh-${pkgver}.tar.gz::https://github.com/joshmedeski/sesh/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('367b08aafabd4aee469f10c2d5bec7691736380ec5d665400c8f8fb05d721f54')
+sha256sums=('9305e6c3cb0cbd007be148c9edfb8f289bd9d0dce2ba33747df83a73c2d137f6')
 
 build() {
   cd "sesh-${pkgver}"
