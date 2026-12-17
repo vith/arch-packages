@@ -1,5 +1,5 @@
 pkgname=cline
-pkgver=3.0.76
+pkgver=3.0.77
 pkgrel=1
 pkgdesc='Autonomous coding agent CLI - capable of creating/editing files, running commands, using the browser, and more'
 arch=('x86_64')
@@ -11,7 +11,7 @@ provides=('cline-cli')
 conflicts=('cline-cli')
 options=('!debug' '!strip')
 source=("cline-${pkgver}.tar.gz::https://github.com/cline/cline/archive/refs/tags/cli-v${pkgver}.tar.gz")
-sha256sums=('a281366a59eb4d02b90c3188b8a9220d62ce89c996ed795862477b1838baf8f8')
+sha256sums=('f5c84e542e6113a66aff5ece3705da0c69f2200602b8e85dc4a3250712999cfd')
 
 _srcroot="cline-cli-v${pkgver}"
 
