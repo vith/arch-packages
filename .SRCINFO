@@ -1,6 +1,6 @@
 pkgbase = fresh-editor
 	pkgdesc = A lightweight, fast terminal-based text editor with LSP support and TypeScript plugins
-	pkgver = 0.5.10
+	pkgver = 0.5.13
 	pkgrel = 1
 	url = https://sinelaw.github.io/fresh/
 	arch = x86_64
@@ -8,13 +8,14 @@ pkgbase = fresh-editor
 	license = GPL-3.0-or-later
 	makedepends = cargo
 	makedepends = clang
+	makedepends = rust-wasm
 	depends = gcc-libs
 	depends = glibc
 	provides = fresh-editor
 	conflicts = fresh-editor-bin
 	options = !debug
 	options = !lto
-	source = fresh-editor-0.5.10-source.tar.gz::https://github.com/sinelaw/fresh/releases/download/v0.5.10/fresh-editor-0.5.10-source.tar.gz
-	sha256sums = 7390718794b6561db7c7b6b13fae195049f794888a0e84795e29975492b2a8ee
+	source = fresh-editor-0.5.13-source.tar.gz::https://github.com/sinelaw/fresh/releases/download/v0.5.13/fresh-editor-0.5.13-source.tar.gz
+	sha256sums = a785bab4354b983eca90bfc451245bdc4c622bce7836fe43a7a5b4d417816db1
 
 pkgname = fresh-editor
