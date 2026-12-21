@@ -1,7 +1,7 @@
 # Maintainer: Your Name <youremail@example.com>
 pkgname=cloudflare-speed-cli
 _pkgname=cloudflare-speed-cli
-pkgver=1.0.12
+pkgver=1.0.13
 pkgrel=1
 pkgdesc="CLI tool for Cloudflare speed testing with TUI interface"
 arch=('x86_64')
@@ -10,7 +10,7 @@ license=('GPL3')
 depends=('gcc-libs')
 makedepends=('cargo' 'git')
 source=("$_pkgname::git+$url.git#tag=v$pkgver")
-sha256sums=('b8c347f0aba25ac6642cd6912c597993d35a0a4efb0c0823f0af97ee49952502')
+sha256sums=('3d37d1f5d25dfc4e4a8d33c190ec12a265aed295bc3204c50b154556a916c155')
 options=('!lto')
 
 prepare() {
