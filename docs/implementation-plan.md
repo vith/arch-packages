@@ -16,7 +16,7 @@ flowchart TD
     O --> S{Entire worker successful?}
     S -->|No| F[Failed attempt; explicit retry only]
     S -->|Yes| M{Trusted merge classification}
-    M -->|Non-trivial or new/import| H[Human normal Merge]
+    M -->|Non-trivial or new/import| H[Review and normal Merge]
     M -->|Independently eligible literal change| A[Protected automatic merge]
     H --> K[Automatic main bookkeeping]
     A --> K
@@ -28,8 +28,8 @@ flowchart TD
 
 ### Core rules
 
-- Build before human approval. Human normal Merge is approval for non-trivial changes.
-- New recipes, first import conversion, and executable/non-trivial recipe changes require human merge. Independently eligible literal version, `pkgrel`, checksum, and source updates may auto-merge after trusted validation.
+- Build before review. A reviewed normal Merge is approval for non-trivial changes.
+- New recipes, first import conversion, and executable/non-trivial recipe changes require review and normal Merge. Independently eligible literal version, `pkgrel`, checksum, and source updates may auto-merge after trusted validation.
 - Only trusted manager code determines automatic eligibility. Caller flags cannot override classification.
 - Reuse packages only from fully successful worker attempts with retained durable output. Merge and repository inclusion never rebuild them.
 - A worker that fails anywhere is a failed attempt. An explicit retry may compile again under a fresh request.
@@ -65,7 +65,7 @@ The worker registers exact run/attempt and exports the exact recipe itself. A qu
 
 ### Prerequisite: narrow source routing only
 
-The small prerequisite routes unchanged-package main PR events to the existing source-only verification flow. Its metadata job checks out the protected event base, never candidate code. Drafts and captured bases behind main skip dispatch. Source validation ends with evidence/statuses and waits for human normal Merge; it has no source-merge job/helper or finalizing CLI mode.
+The small prerequisite routes unchanged-package main PR events to the existing source-only verification flow. Its metadata job checks out the protected event base, never candidate code. Drafts and captured bases behind main skip dispatch. Source validation ends with evidence/statuses and waits for review and normal Merge; it has no source-merge job/helper or finalizing CLI mode.
 
 The exact immutable `source-review-<H>` bootstrap tag and protection remain for installing this stage. Old recipe approval, worker, cache, checkpoint, and recovery behavior is unchanged until the core cutover. Do not remove old settings during the prerequisite.
 
@@ -96,8 +96,8 @@ Implemented scope:
 | Same inputs failed | Report terminal failure; no periodic retry |
 | Upstream advances while worker runs | Wait for its actual result |
 | Newer sources remain afterward | Refresh the same automation-owned PR |
-| Human edits recipe | Preserve edits and use declared metadata; do not overwrite |
-| Captured source base behind main | Skip it, continue other work, do not rebase the human branch |
+| Recipe edited manually | Preserve edits and use declared metadata; do not overwrite |
+| Captured source base behind main | Skip it, continue other work, do not rebase the manually written branch |
 
 Maintain one update PR per package. Build-affecting head changes invalidate prior checks. Unchanged receipts with no open PR leave retained branches untouched. Writes/dispatches require authenticated watcher ownership.
 
@@ -138,15 +138,15 @@ Implemented simplifications:
 
 **Files:** `recipe_acceptance.py`, candidate finalization, `update.py`, `verification.yml`, `source_review.py`.
 
-Keep required contexts `verify`, `recipe-policy`, and `candidate-build`. `recipe-policy` means supported input and trusted merge classification, not pre-build human approval.
+Keep required contexts `verify`, `recipe-policy`, and `candidate-build`. `recipe-policy` means supported input and trusted merge classification, not pre-build approval.
 
-- Successful non-trivial/new/import/executable recipe PRs stay open until human normal Merge.
+- Successful non-trivial/new/import/executable recipe PRs stay open until reviewed and merged normally.
 - Independently eligible literal PRs merge automatically only after whole-worker success and durable result.
 - Recheck exact current PR head immediately before merge/finalization.
 - Preserve normal protected merges and recipe history.
 - Verify accepted merge parents/tree against built head, then generate main gitlink, actual input/source records, upstream data, accepted producer reference, and optional activation.
-- Bookkeeping selects no worker and needs no second human approval or compilation.
-- Human recipe merges are picked up through targeted or scheduled reconciliation. Explicit handoffs remain where Actions-token merges suppress push events.
+- Bookkeeping selects no worker and needs no second approval or compilation.
+- Reviewed recipe merges are picked up through targeted or scheduled reconciliation. Explicit handoffs remain where Actions-token merges suppress push events.
 
 Use one candidate main-source-test route for documentation, controller, image, and bookkeeping with zero package workers. Remove the overlapping manual source-review workflow route.
 
@@ -174,7 +174,7 @@ Manual signed consumer proof runs only enrolled snapshot targets. Remove OMP sha
 
 Removed from the new live route:
 
-- Pre-build human review jobs and new-build approval-proof chains.
+- Pre-build review jobs and new-build approval-proof chains.
 - Compilation-success checkpoints and special red-worker success interpretation.
 - Historical worker/attempt scans and generic compatibility lookup.
 - Failed-job artifact salvage.
@@ -187,7 +187,7 @@ Removed from the new live route:
 
 The earlier approval-before-historical-lookup patch is superseded, not a preliminary core component.
 
-Activation remains protected and human-owned. Manage settings through inspected OpenTofu saved plan/apply/no-change-plan, after coherent code installation. Never weaken signing or container isolation. Keep original signed history and legal assets; no pruning or catalog redesign.
+Activation remains protected. Manage settings through inspected OpenTofu saved plan/apply/no-change-plan, after coherent code installation. Never weaken signing or container isolation. Keep original signed history and legal assets; no pruning or catalog redesign.
 
 ## 4. Observed checks and remaining acceptance
 
@@ -228,7 +228,7 @@ The hosted proof used no signing keys, state writes, promotion, or workstation p
 
 Keep every approved acceptance boundary. The following checks remain open for protected hosted proof even where unit tests or read-only smoke cover parts:
 
-- [x] Non-trivial PR builds without approval and waits for human normal Merge: external executable asleap [PR #33](https://github.com/vith/arch-packages/pull/33) built through [candidate 38180726261](https://github.com/vith/arch-packages/actions/runs/38180726261) and successful whole [worker 38180781154](https://github.com/vith/arch-packages/actions/runs/38180781154), then remained open awaiting user approval.
+- [x] Non-trivial PR builds without approval and waits for review and normal Merge: external executable asleap [PR #33](https://github.com/vith/arch-packages/pull/33) built through [candidate 38180726261](https://github.com/vith/arch-packages/actions/runs/38180726261) and successful whole [worker 38180781154](https://github.com/vith/arch-packages/actions/runs/38180781154), then remained open awaiting review.
 - [ ] Trivial PR auto-merges only after whole-worker success and durable output.
 - [x] Changed heads cannot use old successful checks: [PR #74](https://github.com/vith/arch-packages/pull/74) required fresh successful [candidate 38198027461](https://github.com/vith/arch-packages/actions/runs/38198027461). Stale expected-head [candidate 38198225740](https://github.com/vith/arch-packages/actions/runs/38198225740) rejected the old head with “explicitly dispatched head changed; redispatch required” without overwriting the final head's successful checks.
 - [x] Repeated unchanged sweeps dispatch zero workers: completed targeted runs [38181088323](https://github.com/vith/arch-packages/actions/runs/38181088323) and [38181599263](https://github.com/vith/arch-packages/actions/runs/38181599263) retained asleap's request `f09c87fc1a54078efc4e5b3551eef0d1c70bb34f904b88b145d041b9ae342ba3` and original worker `38180781154`.
@@ -264,4 +264,4 @@ Keep the README focused on packages and installation, the guide on workflow cont
 - No unrelated action-policy hardening.
 - No ARM builders, local package builds, or changes outside this repository.
 
-**End state:** one build-before-merge route, direct records of whole-worker-success output, efficient updates, ordinary protected Merge with user approval for external PKGBUILD changes, and signing/database inclusion without rebuilds or failed-job recovery. Retain the successful publication and hosted signed-install evidence without rebuilding. Continue verification of the open boundaries; do not mark the plan complete until the remaining criteria are demonstrated.
+**End state:** one build-before-merge route, direct records of whole-worker-success output, efficient updates, reviewed ordinary protected Merge for non-trivial recipe changes, and signing/database inclusion without rebuilds or failed-job recovery. Retain the successful publication and hosted signed-install evidence without rebuilding. Continue verification of the open boundaries; do not mark the plan complete until the remaining criteria are demonstrated.
