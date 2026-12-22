@@ -1,6 +1,6 @@
 pkgbase = sesh
 	pkgdesc = Smart terminal session manager
-	pkgver = 2.38.0
+	pkgver = 2.39.0
 	pkgrel = 1
 	url = https://github.com/joshmedeski/sesh
 	arch = x86_64
@@ -11,7 +11,7 @@ pkgbase = sesh
 	depends = zoxide
 	provides = sesh-bin
 	conflicts = sesh-bin
-	source = sesh-2.38.0.tar.gz::https://github.com/joshmedeski/sesh/archive/refs/tags/v2.38.0.tar.gz
-	sha256sums = 9305e6c3cb0cbd007be148c9edfb8f289bd9d0dce2ba33747df83a73c2d137f6
+	source = sesh-2.39.0.tar.gz::https://github.com/joshmedeski/sesh/archive/refs/tags/v2.39.0.tar.gz
+	sha256sums = 15260da3baf58e78ad4399e48d9e73c364913a5308bb8a81a3d1186f811e6611
 
 pkgname = sesh
