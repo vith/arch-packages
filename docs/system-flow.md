@@ -71,7 +71,7 @@ flowchart TD
     O --> S{Whole worker succeeded?}
     S -->|No| F[Record terminal failure; explicit retry only]
     S -->|Yes| P{Trusted merge classification}
-    P -->|Human| H[PR waits for human normal Merge]
+    P -->|Review| H[PR waits for review and normal Merge]
     P -->|Automatic| A[Exact-head protected automatic merge]
     H --> K[Reconcile accepted recipe merge]
     A --> K
@@ -87,7 +87,7 @@ flowchart TD
     READ --> CLIENT[Separate human client installation]
 ```
 
-There is no pre-build human approval. New/imported recipes and non-trivial or executable recipe changes build first, then wait for the human's ordinary **Merge**. Independently eligible literal changes can auto-merge only after durable output and the entire worker's final success.
+There is no pre-build approval. New/imported recipes and non-trivial or executable recipe changes build first, then wait for review and ordinary **Merge**. Independently eligible literal changes can auto-merge only after durable output and the entire worker's final success.
 
 A successful internal compile step, uploaded archive, passing candidate status, or attestation cannot override a failed worker. There is no failed-worker salvage, compilation checkpoint, historical run search, or transport-recovery route.
 
@@ -95,7 +95,7 @@ After recipe merge, reconciliation verifies the exact head/merge relationship an
 
 Stale bookkeeping is authenticated against its exact generated tree and immutable controller receipt. If the current recipe pin already contains its accepted merge, reconciliation closes the obsolete PR without a replacement or build. Otherwise it reconstructs bookkeeping against current main before closing the old exact head. Normal candidate freshness checks remain unchanged.
 
-All main documentation, source, controller, image, and bookkeeping candidates use one source-test route with zero package workers. A human-classified PR stays open until ordinary protected Merge, which the assistant may perform for authorized internal changes. External PKGBUILD changes require user approval. Generated exact bookkeeping can merge automatically after validation. No alternative manual source-review workflow remains in the core.
+All main documentation, source, controller, image, and bookkeeping candidates use one source-test route with zero package workers. A PR classified for review (merge policy `human`) stays open until it is reviewed and merged through ordinary protected Merge; the assistant may do both. Generated exact bookkeeping can merge automatically after validation. No alternative manual source-review workflow remains in the core.
 
 ## Recipes and actual metadata
 
@@ -105,11 +105,11 @@ Clone recipe history with:
 git clone --recurse-submodules https://github.com/vith/arch-packages.git
 ```
 
-Recipe PRs target `pkg/<package>`. The Files changed tab contains the actual `PKGBUILD`, patches, install scripts, and payload. Changed package contents require a version or `pkgrel` bump. Recipe-root branches have no workflows; writers, reconciliation, or humans explicitly dispatch validation.
+Recipe PRs target `pkg/<package>`. The Files changed tab contains the actual `PKGBUILD`, patches, install scripts, and payload. Changed package contents require a version or `pkgrel` bump. Recipe-root branches have no workflows; writers, reconciliation, or maintainers explicitly dispatch validation.
 
 An original AUR proposal with recorded merge conflicts cannot reserve a new native build request. Resolve the recipe in a subsequent first-parent commit; that edited head still undergoes full source enrollment, metadata and review-policy validation.
 
-Pending import registration freezes source data without executing a recipe. Pending imports are not routine discovery/publication inputs. Their first conversion builds as an exact recipe PR and waits for human Merge. Because a pending import was never accepted or published, an admission PR may withdraw it, for example to register the recipe under another name. Withdrawal must remove its registration, `.gitmodules` entry, recipe pin, and `inputs/` and `upstream/` files together, and may not change anything else except other admissions and the README. Accepted packages are removed only by retirement.
+Pending import registration freezes source data without executing a recipe. Pending imports are not routine discovery/publication inputs. Their first conversion builds as an exact recipe PR and waits for review and Merge. Because a pending import was never accepted or published, an admission PR may withdraw it, for example to register the recipe under another name. Withdrawal must remove its registration, `.gitmodules` entry, recipe pin, and `inputs/` and `upstream/` files together, and may not change anything else except other admissions and the README. Accepted packages are removed only by retirement.
 
 New imports may come directly from `https://aur.archlinux.org/<pkgbase>.git` on `refs/heads/master`, or the official `https://github.com/archlinux/aur.git` mirror on `refs/heads/<pkgbase>`. Admission authenticates the exact original commit, tree and complete recipe manifest, and requires that commit to belong to the selected canonical branch. The initial AUR baseline must match that origin; pending revisions may advance the baseline but cannot retarget its repository, package or branch. A recipe written in this repository, with no AUR package, imports from this repository's own URL on `refs/heads/pkg/<pkgbase>`. That commit must already belong to the recipe branch. Without AUR provenance, its first recipe PR into that branch must advance the version like any maintained conversion. Historical per-package n3t origins remain supported. No arbitrary Git origin, nested recipe submodule, or execution during admission is permitted.
 
@@ -133,7 +133,7 @@ Independent `.SRCINFO` field ordering is not a declaration change. Repeated sour
 
 Native archive names include the full version, including an epoch. The worker validates that name before copying unchanged archive bytes to the repository's established epoch-free release-asset name. Receipts and `.PKGINFO` retain the full version. Optional empty `url` and `pkgdesc` fields are accepted; required package identity fields remain nonempty and unique.
 
-Manual and human-edited heads use `declared_metadata` mode. Automatic discovery and unedited automation proposals retain their independent derivation checks. Mode selection is not permission to accept inconsistent sources or unsupported recipes.
+Manual and hand-edited heads use `declared_metadata` mode. Automatic discovery and unedited automation proposals retain their independent derivation checks. Mode selection is not permission to accept inconsistent sources or unsupported recipes.
 
 An explicit native Git checksum change refreezes the declared ref even when its tag name is unchanged. This lets a reviewed recipe transition adopt a republished tag with a version or `pkgrel` bump and exact replacement object provenance. Unchanged checksums preserve the accepted source identity; automatic discovery still rejects retargeted accepted tags.
 
@@ -180,11 +180,11 @@ Normal reconciliation, discovery, and proposal writing isolate package-local fai
 
 The updater CLI exits with status 2 for contained package failures after processing the batch. Workflow stages use `--defer-package-failures` to report errors and export their counts and structured details without stopping downstream healthy work; `report-package-failures` repeats each package, stage, watcher/PR identity, and error in its own annotations and job summary before failing the overall run. Missing diagnostic records are reported explicitly rather than hiding a nonzero failure count. The flag does not defer shared-batch failures or weaken validation. Packing and extraction do not replace an earlier stage's failure count.
 
-Reconciliation tracks directly known open, merged, and closed PRs. Same queued/running/successful input is a no-op; the same failure is reported without automatic retry. If upstream moves during a build, wait for the actual result before refreshing the same automation-owned PR. Preserve human edits and one update PR per package. An unchanged source receipt with no open proposal leaves its retained branch untouched. For a new proposal with no open PR, a retained head already ancestral to the exact accepted recipe pin needs no bot receipt: accepted human edits remain part of the new recipe's ancestry. Unaccepted retained heads and open automation proposals still require authenticated watcher ownership. Exact ref leases and accepted-pin rechecks remain mandatory.
+Reconciliation tracks directly known open, merged, and closed PRs. Same queued/running/successful input is a no-op; the same failure is reported without automatic retry. If upstream moves during a build, wait for the actual result before refreshing the same automation-owned PR. Preserve manual edits and one update PR per package. An unchanged source receipt with no open proposal leaves its retained branch untouched. For a new proposal with no open PR, a retained head already ancestral to the exact accepted recipe pin needs no bot receipt: accepted manual edits remain part of the new recipe's ancestry. Unaccepted retained heads and open automation proposals still require authenticated watcher ownership. Exact ref leases and accepted-pin rechecks remain mandatory.
 
 New watcher proposals use one per-package leaf, `recipe-updates/<pkgbase>/candidate`; retained legacy `recipe-updates/<pkgbase>/<watcher-id>` refs remain unchanged. The writer and authenticated ownership checker share this construction. Fresh legacy migrations use the current leaf, while authenticated immutable originals replay their original `head_branch`.
 
-A behind-main captured source base is skipped so other work continues. The controller does not rebase a human branch. Targeted reconciliation does not redispatch unrelated PRs. Legacy migration does not transfer approval authority or salvage failed workers.
+A behind-main captured source base is skipped so other work continues. The controller does not rebase a manually written branch. Targeted reconciliation does not redispatch unrelated PRs. Legacy migration does not transfer approval authority or salvage failed workers.
 
 ### Metadata dispatcher: `candidate-dispatch.yml`
 
@@ -224,22 +224,22 @@ flowchart TD
     S -->|No| F[Terminal failure; no automatic redispatch]
     S -->|Yes| C[Exact-head finalization]
     C --> A{Merge policy}
-    A -->|Human| H[Wait for normal Merge]
+    A -->|Review| H[Wait for review and normal Merge]
     A -->|Automatic| M[Protected exact-head merge]
     K -->|Main source or bookkeeping| T[Credential-free exact source tests; zero workers]
     T --> C
     F --> E[Explicit retry with fresh request/evidence]
 ```
 
-Required contexts remain `verify`, `recipe-policy`, and `candidate-build`. `recipe-policy` means supported inputs and trusted merge classification, not human approval to execute. Changed heads cannot reuse old checks.
+Required contexts remain `verify`, `recipe-policy`, and `candidate-build`. `recipe-policy` means supported inputs and trusted merge classification, not approval to execute. Changed heads cannot reuse old checks.
 
 Source verification markers bind base and PR; the status SHA supplies head identity. Terminal source failure needs `retry=true`; an unchanged failed/running/successful source validation is not redispatched. Source and recipe preparation failures are caught and reported only after fresh PR/base/head/controller checks. Recipe preparation marks all three candidate contexts failed without claiming a worker ran. The workflow's last failure step does not cover unsuccessful prepare, so that guarded reporting belongs in preparation code. A stale identity cannot write a failure onto a replacement head, and reporting errors preserve the original exception.
 
 An older controller may report a worker failure after main advances only when its immutable request still identifies the current failed attempt and the exact authenticated worker actually failed. The controller must remain in protected-main lineage, and the live recipe PR, base, head, tree and pending attempt must still match. This failure-only authorization does not permit success, acceptance, result reuse or automatic retry under a stale controller.
 
-Main candidates use the sole source helper in this job. It checks allowed scope, executes complete exact tracked-source tests without credentials, and records evidence. Generated bookkeeping is independently reconstructed rather than treated as arbitrary package edits. Human source branches are not rebased by automation.
+Main candidates use the sole source helper in this job. It checks allowed scope, executes complete exact tracked-source tests without credentials, and records evidence. Generated bookkeeping is independently reconstructed rather than treated as arbitrary package edits. Manually written source branches are not rebased by automation.
 
-Finalization rechecks current identity. Human recipe policy leaves the successful PR open; automatic policy uses ordinary exact-head protection. Recipe merges hand off reconciliation. Main merges hand off publication when Actions-token merging would suppress push workflows.
+Finalization rechecks current identity. Review policy (`human`) leaves the successful PR open; automatic policy uses ordinary exact-head protection. Recipe merges hand off reconciliation. Main merges hand off publication when Actions-token merging would suppress push workflows.
 
 ### Independent worker: `build-package.yml`
 
@@ -446,7 +446,7 @@ Public keys are in [keys](../keys/). The signing fingerprint is `9C293ABB1F701DA
 | Source terminal failure | Retry only explicitly with exact identity |
 | Source or recipe preparation exception | Guard current base/head/PR/controller afresh before reporting failure |
 | Worker failure after main advances | Report only the authenticated current failed attempt; do not weaken success or acceptance freshness |
-| Captured base behind main | Skip that candidate, continue other work, leave human branch alone |
+| Captured base behind main | Skip that candidate, continue other work, leave manually written branch alone |
 | Inclusion failure | Retry original successful output, no compile |
 | Missing/corrupt successful output or invalid provenance | Refuse inclusion |
 | HTTP 403 | Report API failure with bounded numeric quota/retry headers when available; redact bodies, reasons, queries, tokens, and other headers. Do not assume authorization or quota recovery |
@@ -504,7 +504,7 @@ Local regression is not a package build:
 python -m unittest discover -s tests -p 'test_*.py'
 ```
 
-Inspect candidate identity and merge classification, then open the linked worker for live output. Confirm its exact attempt and full conclusion. For human policy, review actual recipe files and click ordinary Merge only after the required checks pass. Do not treat an internal build step as success.
+Inspect candidate identity and merge classification, then open the linked worker for live output. Confirm its exact attempt and full conclusion. For review policy (`human`), review actual recipe files and click ordinary Merge only after the required checks pass. Do not treat an internal build step as success.
 
 ## Administration and rollout evidence
 
@@ -540,7 +540,7 @@ New consumer code verified and installed the exact original signed snapshot `sna
 
 The historical read-only smoke used no workstation package build, signing key, state write, or promotion. Subsequent [publication 38173038296](https://github.com/vith/arch-packages/actions/runs/38173038296) succeeded through original-output authentication, signing, public readback, and latest promotion. [Hosted consumer 38178456012](https://github.com/vith/arch-packages/actions/runs/38178456012) verified the signed snapshot, installed every package, and exercised consumers. No workstation builds were performed.
 
-External executable asleap [PR #33](https://github.com/vith/arch-packages/pull/33) built successfully before review through [candidate 38180726261](https://github.com/vith/arch-packages/actions/runs/38180726261) and [whole worker 38180781154](https://github.com/vith/arch-packages/actions/runs/38180781154). It remains open awaiting user approval; it has not been reviewed, merged, or published. Completed targeted update sweeps [38181088323](https://github.com/vith/arch-packages/actions/runs/38181088323) and [38181599263](https://github.com/vith/arch-packages/actions/runs/38181599263) preserved its exact request `f09c87fc1a54078efc4e5b3551eef0d1c70bb34f904b88b145d041b9ae342ba3` and worker, with zero new workers.
+External executable asleap [PR #33](https://github.com/vith/arch-packages/pull/33) built successfully before review through [candidate 38180726261](https://github.com/vith/arch-packages/actions/runs/38180726261) and [whole worker 38180781154](https://github.com/vith/arch-packages/actions/runs/38180781154). It remained open awaiting review; at that point it had not been reviewed, merged, or published. Completed targeted update sweeps [38181088323](https://github.com/vith/arch-packages/actions/runs/38181088323) and [38181599263](https://github.com/vith/arch-packages/actions/runs/38181599263) preserved its exact request `f09c87fc1a54078efc4e5b3551eef0d1c70bb34f904b88b145d041b9ae342ba3` and worker, with zero new workers.
 
 Internal [PR #74](https://github.com/vith/arch-packages/pull/74) merged through ordinary protection after fresh-head [candidate 38198027461](https://github.com/vith/arch-packages/actions/runs/38198027461) succeeded. Stale-head [candidate 38198225740](https://github.com/vith/arch-packages/actions/runs/38198225740) was rejected without overwriting the final head's successful checks. Full ordinary [updater 38198466270](https://github.com/vith/arch-packages/actions/runs/38198466270) then succeeded using `recipe-updates/<pkgbase>/candidate`, avoiding the retained-parent/child Git ref collision without deleting the old integration ref. Stale main PRs #59/#60 were not redispatched; genuine OMP [PR #75](https://github.com/vith/arch-packages/pull/75) and its worker proceeded.
 
