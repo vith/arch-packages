@@ -27,6 +27,8 @@ pkgbase = isle
 	optdepends = vulkan-icd-loader: speech recognition on the graphics card, else on the processor
 	options = !lto
 	source = isle::git+https://github.com/zickrian/isle.git#tag=v1.9.0
+	source = ggml-vulkan-rte-once.patch
 	sha256sums = d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371
+	sha256sums = d92bfb151d26c1fe6f379162c2fca28e9f2250a60d2c8b75296c1d17fd116585
 
 pkgname = isle

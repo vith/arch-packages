@@ -31,14 +31,25 @@ makedepends=(
 )
 optdepends=('vulkan-icd-loader: speech recognition on the graphics card, else on the processor')
 install=isle.install
-source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}")
-sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371')
+source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}"
+        'ggml-vulkan-rte-once.patch')
+sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371'
+            'd92bfb151d26c1fe6f379162c2fca28e9f2250a60d2c8b75296c1d17fd116585')
 options=('!lto')
+
+# whisper-rs-sys bundles whisper.cpp and ggml. Its ggml includes rte.glsl twice
+# in the set_rows Vulkan shaders, which SPIRV-Tools 1.4.370 rejects, so a
+# patched copy outside the shared Cargo cache replaces the registry crate.
+_whisper_sys=whisper-rs-sys-0.15.0
 
 prepare() {
   cd isle
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target x86_64-unknown-linux-gnu
+
+  rm -rf "$srcdir/$_whisper_sys"
+  cp -r "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$_whisper_sys" "$srcdir/"
+  patch -Np1 -d "$srcdir/$_whisper_sys" -i "$srcdir/ggml-vulkan-rte-once.patch"
 }
 
 build() {
@@ -47,7 +58,8 @@ build() {
   export CARGO_TARGET_DIR=target
   # isle-whisper builds whisper.cpp with CMake and its Vulkan backend; the
   # program loads libvulkan.so.1 only when present and otherwise uses the CPU.
-  cargo build --frozen --release -p isle-daemon -p isle-shelf -p isle-whisper
+  cargo build --frozen --release --config "paths = ['$srcdir/$_whisper_sys']" \
+    -p isle-daemon -p isle-shelf -p isle-whisper
 }
 
 check() {
