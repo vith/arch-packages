@@ -31,15 +31,14 @@ makedepends=(
 )
 optdepends=('vulkan-icd-loader: speech recognition on the graphics card, else on the processor')
 install=isle.install
-source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}"
-        'ggml-vulkan-rte-once.patch')
-sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371'
-            'd92bfb151d26c1fe6f379162c2fca28e9f2250a60d2c8b75296c1d17fd116585')
+source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}")
+sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371')
 options=('!lto')
 
 # whisper-rs-sys bundles whisper.cpp and ggml. Its ggml includes rte.glsl twice
-# in the set_rows Vulkan shaders, which SPIRV-Tools 1.4.370 rejects, so a
-# patched copy outside the shared Cargo cache replaces the registry crate.
+# in the set_rows Vulkan shaders, which SPIRV-Tools 1.4.370 rejects, so a copy
+# outside the shared Cargo cache with an include guard replaces the registry
+# crate. Upstream ggml has since removed rte.glsl (llama.cpp 1f30ac0cea).
 _whisper_sys=whisper-rs-sys-0.15.0
 
 prepare() {
@@ -49,7 +48,8 @@ prepare() {
 
   rm -rf "$srcdir/$_whisper_sys"
   cp -r "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$_whisper_sys" "$srcdir/"
-  patch -Np1 -d "$srcdir/$_whisper_sys" -i "$srcdir/ggml-vulkan-rte-once.patch"
+  sed -i -e '1i #ifndef RTE_GLSL\n#define RTE_GLSL' -e '$a #endif' \
+    "$srcdir/$_whisper_sys/whisper.cpp/ggml/src/ggml-vulkan/vulkan-shaders/rte.glsl"
 }
 
 build() {
