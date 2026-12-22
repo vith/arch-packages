@@ -2,7 +2,7 @@
 # Independently maintained source build; upstream's installer, get.sh and the
 # prebuilt isle-bin release programs are not used.
 pkgname=isle
-pkgver=1.9.0
+pkgver=1.9.1
 pkgrel=1
 pkgdesc='Notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf and a voice assistant'
 arch=('x86_64')
@@ -32,7 +32,7 @@ makedepends=(
 optdepends=('vulkan-icd-loader: speech recognition on the graphics card, else on the processor')
 install=isle.install
 source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}")
-sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371')
+sha256sums=('a0d263d554a8533ff79772b9c5118b3ee31abf8b489a16a9244ef9580d918678')
 options=('!lto')
 
 # whisper-rs-sys bundles whisper.cpp and ggml. Its ggml includes rte.glsl twice
