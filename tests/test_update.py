@@ -559,6 +559,48 @@ class CandidateBoundaries(unittest.TestCase):
                     # A whole-number local release is a deliberate version decision.
                     self.assertEqual(sorted(result['conflicts']),['.SRCINFO','PKGBUILD'])
 
+    def test_aur_transition_ignores_stale_checksum_enrollment_but_rejects_tampering(self):
+        patch_sum=hashlib.sha256(b'accepted patch').hexdigest()
+        def recipe_text(version,digest,extra=''):
+            return ("pkgname=example\npkgver="+version+"\npkgrel=1\nsource=(code.tar.gz local.patch)\n"
+                    "sha256sums=('"+digest+"'\n            '"+patch_sum+"')\n"+extra+"build() { make; }\n")
+        def srcinfo(version,digest):
+            return ('pkgbase = example\n\tpkgver = '+version+'\n\tpkgrel = 1\n\tarch = x86_64\n\tsource = code.tar.gz\n\tsource = local.patch\n'
+                    '\tsha256sums = '+digest+'\n\tsha256sums = '+patch_sum+'\n\npkgname = example\n')
+        local_fix="checkdepends=('nodejs')\n"
+        transition={'commit':'b'*40,'fast_forward':True,
+                    'previous_files':[{'path':'PKGBUILD','mode':'100644','content':recipe_text('1.0','a'*64)},
+                                      {'path':'.SRCINFO','mode':'100644','content':srcinfo('1.0','a'*64)},
+                                      {'path':'local.patch','mode':'100644','content':'accepted patch'}],
+                    'files':[{'path':'PKGBUILD','mode':'100644','content':recipe_text('1.1','c'*64)},
+                             {'path':'.SRCINFO','mode':'100644','content':srcinfo('1.1','c'*64)},
+                             {'path':'local.patch','mode':'100644','content':'accepted patch'}]}
+        # Enrolled before the AUR recipe gained its patch: one checksum, not two.
+        policy={'authority':'maintained','sources':[{'id':'patch','kind':'local','mutable':False,'source_template':'local.patch'}],
+                'automatic':{'version':{'assignment':'pkgver','literal_assignment':'pkgver=0.9'},
+                             'pkgrel':{'assignment':'pkgrel','literal_assignment':'pkgrel=1'},
+                             'checksum_array':{'assignment':'sha256sums','literal':"sha256sums=('"+'d'*64+"')",'values':['d'*64]},
+                             'checksums':[{'algorithm':'sha256','assignment':'sha256sums','index':0,'source_id':'code','literal':'d'*64}]}}
+        local=update.sources.freeze_source({'id':'patch','kind':'local','source':'local.patch','checksums':{'sha256':patch_sum}})
+        def tree(label,version,digest,extra):
+            recipe=self.root/label/'recipes/example';recipe.mkdir(parents=True)
+            (recipe/'PKGBUILD').write_text(recipe_text(version,digest,extra))
+            (recipe/'.SRCINFO').write_text(srcinfo(version,digest))
+            (recipe/'local.patch').write_text('accepted patch')
+            update.dump(self.root/label/'inputs/example.json',{'schema':1,'version':version+'-1','sources':[local]})
+            update.dump(self.root/label/'upstream/example.json',{'aur':{'commit':('a' if label=='old' else 'b')*40},'watchers':[{'id':'aur','kind':'aur'}]})
+        tree('old','1.0','a'*64,local_fix)
+        tree('new','1.1','c'*64,local_fix)
+        tree('tampered','1.1','c'*64,local_fix+"options=('!strip')\n")
+        def verify(label):
+            return update._transition(self.root/'old',self.root/label,'example',policy,self.root/('work-'+label),
+                                      lambda *args:None,lambda *args:transition,
+                                      lambda *args:self.fail('no Git sources'))
+        evidence=verify('new')
+        self.assertTrue(evidence['fast_forward'])
+        self.assertEqual(evidence['srcinfo'],srcinfo('1.1','c'*64))
+        self.assertIsNone(verify('tampered'))
+
     def test_aur_conflict_retains_entire_accepted_tree_without_markers(self):
         recipe=self.root/'maintained';recipe.mkdir()
         (recipe/'PKGBUILD').write_text('value=local\n');(recipe/'payload').write_text('local payload')
