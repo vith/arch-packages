@@ -2,7 +2,7 @@
 # Independently maintained source build; upstream's installer, get.sh and the
 # prebuilt isle-bin release programs are not used.
 pkgname=isle
-pkgver=1.8.6
+pkgver=1.9.0
 pkgrel=1
 pkgdesc='Notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf and a voice assistant'
 arch=('x86_64')
@@ -32,13 +32,24 @@ makedepends=(
 optdepends=('vulkan-icd-loader: speech recognition on the graphics card, else on the processor')
 install=isle.install
 source=("isle::git+https://github.com/zickrian/isle.git#tag=v${pkgver}")
-sha256sums=('0d8e455a79b5df3763ef6d026c8995305c5696986d8632ed1aed72856df282fd')
+sha256sums=('d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371')
 options=('!lto')
+
+# whisper-rs-sys bundles whisper.cpp and ggml. Its ggml includes rte.glsl twice
+# in the set_rows Vulkan shaders, which SPIRV-Tools 1.4.370 rejects, so a copy
+# outside the shared Cargo cache with an include guard replaces the registry
+# crate. Upstream ggml has since removed rte.glsl (llama.cpp 1f30ac0cea).
+_whisper_sys=whisper-rs-sys-0.15.0
 
 prepare() {
   cd isle
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target x86_64-unknown-linux-gnu
+
+  rm -rf "$srcdir/$_whisper_sys"
+  cp -r "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"$_whisper_sys" "$srcdir/"
+  sed -i -e '1i #ifndef RTE_GLSL\n#define RTE_GLSL' -e '$a #endif' \
+    "$srcdir/$_whisper_sys/whisper.cpp/ggml/src/ggml-vulkan/vulkan-shaders/rte.glsl"
 }
 
 build() {
@@ -47,7 +58,8 @@ build() {
   export CARGO_TARGET_DIR=target
   # isle-whisper builds whisper.cpp with CMake and its Vulkan backend; the
   # program loads libvulkan.so.1 only when present and otherwise uses the CPU.
-  cargo build --frozen --release -p isle-daemon -p isle-shelf -p isle-whisper
+  cargo build --frozen --release --config "paths = ['$srcdir/$_whisper_sys']" \
+    -p isle-daemon -p isle-shelf -p isle-whisper
 }
 
 check() {

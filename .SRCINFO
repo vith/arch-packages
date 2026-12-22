@@ -1,6 +1,6 @@
 pkgbase = isle
 	pkgdesc = Notch-style island for the GNOME Shell top bar: music with synced lyrics, calls, a focus timer, a calendar, a file shelf and a voice assistant
-	pkgver = 1.8.6
+	pkgver = 1.9.0
 	pkgrel = 1
 	url = https://github.com/zickrian/isle
 	install = isle.install
@@ -26,7 +26,7 @@ pkgbase = isle
 	depends = bash
 	optdepends = vulkan-icd-loader: speech recognition on the graphics card, else on the processor
 	options = !lto
-	source = isle::git+https://github.com/zickrian/isle.git#tag=v1.8.6
-	sha256sums = 0d8e455a79b5df3763ef6d026c8995305c5696986d8632ed1aed72856df282fd
+	source = isle::git+https://github.com/zickrian/isle.git#tag=v1.9.0
+	sha256sums = d5c433ac220b1bf361c0ee3041605f768c45c9a8bcda1604145842d879f28371
 
 pkgname = isle
