@@ -607,8 +607,8 @@ def _transition(old,new,name,policy,work,verify_context,aur_transition,verify_so
         integration=apply_aur_transition(expected,transition,policy,work/'verify-three-way')
         if integration['conflicts']:
             return None
-        newmetadata=parse_srcinfo((new/'recipes'/name/'.SRCINFO').read_text())
-        render_recipe(expected,policy,newmetadata['pkgver'],{s['id']:s['checksums'] for s in newlock['sources']},pkgrel=newmetadata['pkgrel'])
+        # Discovery submits AUR merges without re-rendering enrolled spans, so
+        # the candidate must equal the authentic merge itself.
         (expected/'.SRCINFO').write_text((new/'recipes'/name/'.SRCINFO').read_text())
         if tree_manifest(expected)!=tree_manifest(new/'recipes'/name):
             return None
