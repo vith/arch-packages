@@ -1,8 +1,8 @@
 # Maintainer: Amin Vakil <info AT aminvakil DOT com>
 
 pkgname=pi
-pkgver=1.10.0
-pkgrel=1
+pkgver=1.11.0
+pkgrel=2
 pkgdesc="AI coding agent for the terminal — minimal, extensible and optimized for tool use"
 arch=('x86_64' 'aarch64')
 url="https://github.com/earendil-works/pi"
@@ -17,16 +17,8 @@ optdepends=(
 )
 options=('!strip' '!debug')
 
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz"
-        "pi-ai-${pkgver}.tgz::https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-${pkgver}.tgz")
-sha256sums=('a7cdb836fdadde3ca3e4c765ad8ce870e96be5e01d7831be46ff9756625a8537'
-            'f420440083d4019e957ebaa8cad67d81873c666232f088b9bc4dd4ae558d7c11')
-
-prepare() {
-  rm -rf "${srcdir}/${pkgname}-${pkgver}/packages/ai/src/providers/data"
-  cp -a "${srcdir}/package/dist/providers/data" \
-    "${srcdir}/${pkgname}-${pkgver}/packages/ai/src/providers/"
-}
+source=("${url}/releases/download/v${pkgver}/pi-${pkgver}-source.tar.gz")
+sha256sums=('74f2987a961c9ae631f22d1d739eecad8f3091da66e6aee44eb96e3c8ce09374')
 
 build() {
   cd "${pkgname}-${pkgver}"
