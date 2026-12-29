@@ -1,6 +1,6 @@
 pkgbase = wifite-git
 	pkgdesc = A tool to attack multiple WEP and WPA encrypted networks at the same time
-	pkgver = r1498.849f942
+	pkgver = r1504.c20305f
 	pkgrel = 1
 	url = https://github.com/kimocoder/wifite2
 	arch = any
