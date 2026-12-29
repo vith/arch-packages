@@ -2,7 +2,7 @@
 # Contributor: lsf <lsf@lsf>
 pkgname=wifite-git
 _pkgname=${pkgname%-git}
-pkgver=r1498.849f942
+pkgver=r1504.c20305f
 pkgrel=1
 pkgdesc="A tool to attack multiple WEP and WPA encrypted networks at the same time"
 arch=(any)
